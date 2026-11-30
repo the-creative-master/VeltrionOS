@@ -9,6 +9,7 @@ import "./styles/shell.css";
 import "./styles/windows.css";
 import "./styles/apps.css";
 import "./styles/setup.css";
+import "./styles/responsive.css";
 
 import { h } from "./core/dom.js";
 import { getAccount, getSettings, saveSettings, writeBeacon, emit } from "./core/store.js";

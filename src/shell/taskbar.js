@@ -35,7 +35,7 @@ export function createTaskbar(desktop) {
 
   const quickBtn = h(
     "button",
-    { class: "icon-btn", type: "button", title: "Quick settings", "aria-label": "Quick settings", onclick: () => desktop.showQuickPanel() },
+    { class: "icon-btn tray-quick", type: "button", title: "Quick settings", "aria-label": "Quick settings", onclick: () => desktop.showQuickPanel() },
     icon("layers"),
   );
 
@@ -98,7 +98,7 @@ export function createTaskbar(desktop) {
     const time = now.toLocaleTimeString(undefined, {
       hour: "numeric",
       minute: "2-digit",
-      ...(settings.showSeconds ? { second: "2-digit" } : {}),
+      ...(settings.showSeconds && window.innerWidth > 560 ? { second: "2-digit" } : {}),
       hour12: !settings.use24h,
     });
     clockTime.textContent = time;

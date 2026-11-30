@@ -108,9 +108,22 @@ export async function mount({ body, desktop, args, win }) {
     output.scrollTop = output.scrollHeight;
   }
 
+  function emptyOut() {
+    clear(output);
+    outputText = "";
+    output.append(
+      h(
+        "div",
+        { class: "studio-hint" },
+        icon("play"),
+        h("span", {}, "Run with Ctrl+Enter (⌘+Enter) — output and errors land here."),
+      ),
+    );
+  }
+
   function clearOut() {
     outputText = "";
-    clear(output);
+    emptyOut();
   }
 
   function currentSource() {
@@ -339,6 +352,7 @@ export async function mount({ body, desktop, args, win }) {
   }
 
   /* ---------------------------------------------------------------- init --- */
+  emptyOut();
   renderLanguages();
   formatSelect.value = language.id;
 

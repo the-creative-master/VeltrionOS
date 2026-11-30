@@ -38,6 +38,8 @@ export function createWindowManager(layer, taskbarLayer) {
     emit("windows", snapshot());
   }
 
+  const isCompact = () => window.matchMedia("(max-width: 900px)").matches;
+
   function bounds() {
     return {
       width: layer.clientWidth || window.innerWidth,
@@ -142,11 +144,12 @@ export function createWindowManager(layer, taskbarLayer) {
     } = options;
 
     const view = bounds();
-    const w = Math.min(width, view.width - 40);
-    const hgt = Math.min(height, view.height - 24);
-    const offset = (cascade++ % 6) * 26;
-    const x = Math.max(16, Math.round((view.width - w) / 2) + offset - 60);
-    const y = Math.max(12, Math.round((view.height - hgt) / 2) + offset - 60);
+    const compact = isCompact();
+    const w = compact ? view.width : Math.min(width, view.width - 40);
+    const hgt = compact ? view.height : Math.min(height, view.height - 24);
+    const offset = compact ? 0 : (cascade++ % 6) * 26;
+    const x = compact ? 0 : Math.max(16, Math.round((view.width - w) / 2) + offset - 60);
+    const y = compact ? 0 : Math.max(12, Math.round((view.height - hgt) / 2) + offset - 60);
 
     const instanceId = `${key}::${Date.now().toString(36)}`;
 
@@ -169,14 +172,14 @@ export function createWindowManager(layer, taskbarLayer) {
       "header",
       { class: "titlebar" },
       h("div", { class: "win-title" }, iconEl, titleEl),
-      h("div", { class: "win-actions" }, btnMin, resizable ? btnMax : null, btnClose),
+      h("div", { class: "win-actions" }, btnMin, resizable && !compact ? btnMax : null, btnClose),
     );
 
     const body = h("div", { class: "window-body" });
     const el = h(
       "section",
       {
-        class: "window",
+        class: compact ? "window is-max is-compact" : "window",
         role: "dialog",
         "aria-label": title,
         tabindex: "-1",
@@ -200,7 +203,8 @@ export function createWindowManager(layer, taskbarLayer) {
       minHeight,
       resizable,
       minimized: false,
-      maximized: false,
+      maximized: compact,
+      compact,
       cleanup: null,
       setTitle(next) {
         titleEl.textContent = next;
@@ -238,6 +242,7 @@ export function createWindowManager(layer, taskbarLayer) {
     /* --- dragging ---------------------------------------------------- */
     let drag = null;
     header.addEventListener("pointerdown", (event) => {
+      if (win.compact) return;
       if (event.button !== 0) return;
       if (event.target.closest(".win-btn, .titlebar-extra")) return;
       drag = {
@@ -319,7 +324,7 @@ export function createWindowManager(layer, taskbarLayer) {
         const handle = h("div", { class: `resize-handle dir-${dir}`, "data-dir": dir });
         el.append(handle);
         handle.addEventListener("pointerdown", (event) => {
-          if (event.button !== 0) return;
+          if (event.button !== 0 || win.compact) return;
           event.stopPropagation();
           event.preventDefault();
           const start = {
@@ -385,6 +390,59 @@ export function createWindowManager(layer, taskbarLayer) {
     return win;
   }
 
+  /* --- responsive re-layout ------------------------------------------- */
+  let wasCompact = isCompact();
+
+  function relayout() {
+    const compact = isCompact();
+    const view = bounds();
+
+    for (const win of windows.values()) {
+      if (compact) {
+        if (!win.compact) {
+          win.desktopGeometry = { ...win.geometry };
+          win.compact = true;
+        }
+        win.maximized = true;
+        win.el.classList.add("is-max", "is-compact");
+        applyGeometry(win, { x: 0, y: 0, width: view.width, height: view.height });
+        win.el.querySelector("[data-act='max']")?.remove();
+      } else {
+        if (win.compact) {
+          win.compact = false;
+          win.maximized = false;
+          win.el.classList.remove("is-max", "is-compact");
+          const restore = win.desktopGeometry || {
+            x: 24,
+            y: 24,
+            width: Math.min(win.geometry.width || 860, view.width - 48),
+            height: Math.min(win.geometry.height || 580, view.height - 48),
+          };
+          applyGeometry(win, {
+            x: Math.max(0, Math.min(restore.x, view.width - 200)),
+            y: Math.max(0, Math.min(restore.y, view.height - 120)),
+            width: Math.min(restore.width, view.width - 16),
+            height: Math.min(restore.height, view.height - 16),
+          });
+        } else if (win.maximized) {
+          applyGeometry(win, { x: 0, y: 0, width: view.width, height: view.height });
+        } else {
+          const geo = win.geometry;
+          applyGeometry(win, {
+            x: Math.max(0, Math.min(geo.x, Math.max(0, view.width - 180))),
+            y: Math.max(0, Math.min(geo.y, Math.max(0, view.height - 90))),
+            width: Math.min(geo.width, view.width - 8),
+            height: Math.min(geo.height, view.height - 8),
+          });
+        }
+      }
+    }
+
+    wasCompact = compact;
+  }
+
+  window.addEventListener("resize", relayout);
+
   function showGhost(rect) {
     snapGhost.style.cssText = `left:${rect.x}px;top:${rect.y}px;width:${rect.width}px;height:${rect.height}px;opacity:1`;
   }
@@ -404,6 +462,7 @@ export function createWindowManager(layer, taskbarLayer) {
 
   return {
     open,
+    relayout,
     close,
     focus,
     minimize,

@@ -251,7 +251,7 @@ export function mount({ body, desktop, args }) {
                 },
                 h("span", { class: "repo-name" }, `${item.owner}/${item.repo}`),
                 h("span", { class: "repo-desc" }, item.why),
-                h("span", { class: "repo-meta" }, h("span", {}, "github"), h("span", {}, "one click import")),
+                h("span", { class: "repo-meta" }, h("span", {}, "github"), h("span", { class: "sep" }, "·"), h("span", {}, "one-click import")),
               ),
             ),
           ),

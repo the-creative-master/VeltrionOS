@@ -34,6 +34,11 @@ and the profile comes back.
 | Settings | Theme accents, six procedural wallpapers, password, recovery key, backup/restore, danger zone |
 | Others | Calculator (no `eval`), Text Editor, Task Manager, Media, About |
 
+Small screens are first-class: below 900px windows open as full-bleed sheets
+(no drag/resize), app sidebars collapse into scrollable strips, the launch and
+quick-settings panels become full-width sheets, the dock scrolls with a fade
+mask, and the setup wizard reflows to one column.
+
 Keyboard: `Super` / `Ctrl+Space` launcher, `Alt+Tab` cycle, `Ctrl+W` close,
 `Ctrl+Alt+L` lock, `Ctrl+S` save and `Ctrl+Enter` run in Studio.
 
