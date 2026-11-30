@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.vite/
+
+# vendored at install time by scripts/vendor.mjs
+public/scram/
+public/baremux/
+public/epoxy/
+public/pyodide/
+public/luau/
+public/fengari/
+
+*.log
+.DS_Store

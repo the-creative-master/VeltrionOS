@@ -1,0 +1,800 @@
+/**
+ * Veltriax — the browser.
+ *
+ * Real pages, served through a wisp relay: Scramjet rewrites the web inside a
+ * service worker, bare-mux + epoxy carry the socket, and this app is just the
+ * chrome around it (tabs, omnibox, bookmarks, relay picker).
+ */
+import { h, clear } from "../core/dom.js";
+import { icon } from "../core/icons.js";
+import { getSettings, saveSettings, uid } from "../core/store.js";
+
+const PROXY_PREFIX = "/scram/service/";
+
+export const WISP_PRESETS = [
+  { label: "Terbium", url: "wss://wisp.terbiumon.top/wisp/", note: "recommended · fast" },
+  { label: "Terbium", url: "wss://wisp.terbiumon.top/wisp/", note: "stable" },
+  { label: "Mercury Workshop", url: "wss://wisp.mercurywork.shop/", note: "public demo · throttled" },
+  { label: "FreeWisp", url: "wss://wisp.freewisp.org/", note: "community" },
+  { label: "WebMC", url: "wss://wisp.webmc.fun/wisp/", note: "community" },
+  { label: "mages.io", url: "wss://mages.io/wisp/", note: "community" },
+  { label: "definitelyscience", url: "wss://definitelyscience.com/wisp/", note: "community" },
+  { label: "lichology", url: "wss://lichology.com/wisp/", note: "community" },
+  { label: "fern.best", url: "wss://fern.best/wisp/", note: "community" },
+  { label: "phantom.lol", url: "wss://phantom.lol/wisp/", note: "community" },
+  { label: "daydreamx", url: "wss://daydreamx.pro/wisp/", note: "community" },
+  { label: "truffled", url: "wss://truffled.lol/wisp/", note: "community" },
+  { label: "invisiproxy", url: "wss://invisiproxy.com/wisp/", note: "community" },
+  { label: "lunaar", url: "wss://lunaar.org/wisp/", note: "community" },
+];
+
+const SEARCH = {
+  duckduckgo: { label: "DuckDuckGo", url: "https://duckduckgo.com/?q=%s" },
+  google: { label: "Google", url: "https://www.google.com/search?q=%s" },
+  bing: { label: "Bing", url: "https://www.bing.com/search?q=%s" },
+  brave: { label: "Brave", url: "https://search.brave.com/search?q=%s" },
+};
+
+const QUICK_LINKS = [
+  { label: "DuckDuckGo", url: "https://duckduckgo.com", glyph: "D", color: "#de5833" },
+  { label: "Google", url: "https://www.google.com", glyph: "G", color: "#4285f4" },
+  { label: "YouTube", url: "https://www.youtube.com", glyph: "▶", color: "#ff0033" },
+  { label: "Wikipedia", url: "https://en.wikipedia.org", glyph: "W", color: "#e5e5e5" },
+  { label: "Reddit", url: "https://old.reddit.com", glyph: "r", color: "#ff4500" },
+  { label: "GitHub", url: "https://github.com", glyph: "◉", color: "#8b5cf6" },
+  { label: "HN", url: "https://news.ycombinator.com", glyph: "Y", color: "#ff6600" },
+  { label: "Twitch", url: "https://www.twitch.tv", glyph: "T", color: "#9146ff" },
+];
+
+/* ------------------------------------------------------------- scramjet --- */
+let scramjetPromise = null;
+
+function loadScramjet() {
+  if (scramjetPromise) return scramjetPromise;
+  scramjetPromise = new Promise((resolve, reject) => {
+    if (window.$scramjetLoadController) {
+      resolve(window.$scramjetLoadController().ScramjetController);
+      return;
+    }
+    const script = h("script", { src: "/scram/scramjet.all.js" });
+    script.onload = () => {
+      try {
+        resolve(window.$scramjetLoadController().ScramjetController);
+      } catch (error) {
+        reject(error);
+      }
+    };
+    script.onerror = () => reject(new Error("Could not load the Scramjet engine"));
+    document.head.append(script);
+  });
+  return scramjetPromise;
+}
+
+let controllerPromise = null;
+
+function getController() {
+  if (controllerPromise) return controllerPromise;
+  controllerPromise = (async () => {
+    const ScramjetController = await loadScramjet();
+    const controller = new ScramjetController({
+      prefix: PROXY_PREFIX,
+      files: {
+        wasm: "/scram/scramjet.wasm.wasm",
+        all: "/scram/scramjet.all.js",
+        sync: "/scram/scramjet.sync.js",
+      },
+      flags: {
+        serviceworkers: false,
+        syncxhr: false,
+        strictRewrites: true,
+        rewriterLogs: false,
+        captureErrors: true,
+        cleanErrors: false,
+        scramitize: false,
+        sourcemaps: true,
+      },
+    });
+    await controller.init();
+    return controller;
+  })();
+  controllerPromise.catch(() => {
+    controllerPromise = null;
+  });
+  return controllerPromise;
+}
+
+/* ------------------------------------------------------------- transport --- */
+let connection = null;
+
+function getConnection() {
+  if (!connection) {
+    const BareMux = window.BareMux;
+    if (!BareMux) throw new Error("bare-mux failed to load");
+    connection = new BareMux.BareMuxConnection("/baremux/worker.js");
+  }
+  return connection;
+}
+
+let installedWisp = null;
+
+async function installTransport(wispUrl) {
+  const conn = getConnection();
+  if (installedWisp === wispUrl) return;
+  await conn.setTransport("/epoxy/index.mjs", [{ wisp: wispUrl }]);
+  installedWisp = wispUrl;
+}
+
+export function probeWisp(url, timeout = 4500) {
+  return new Promise((resolve) => {
+    const started = performance.now();
+    let socket;
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      try {
+        socket?.close();
+      } catch {
+        /* ignore */
+      }
+      resolve({ ok, ms: Math.round(performance.now() - started), url });
+    };
+    try {
+      socket = new WebSocket(url);
+    } catch {
+      finish(false);
+      return;
+    }
+    const timer = setTimeout(() => finish(false), timeout);
+    socket.onopen = () => {
+      clearTimeout(timer);
+      finish(true);
+    };
+    socket.onerror = () => {
+      clearTimeout(timer);
+      finish(false);
+    };
+    socket.onclose = () => {
+      clearTimeout(timer);
+      finish(false);
+    };
+  });
+}
+
+function normalizeTarget(input, engine = "duckduckgo") {
+  const value = String(input || "").trim();
+  if (!value) return null;
+  if (/^(https?|wss?):\/\//i.test(value)) return value;
+  const looksLikeHost = /^[a-z0-9.-]+\.[a-z]{2,}(:\d+)?(\/.*)?$/i.test(value) || value === "localhost";
+  if (looksLikeHost) return `https://${value}`;
+  return (SEARCH[engine] || SEARCH.duckduckgo).url.replace("%s", encodeURIComponent(value));
+}
+
+function prettyUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.href;
+  } catch {
+    return url;
+  }
+}
+
+/* ----------------------------------------------------------------- view --- */
+export function mount({ body, desktop, args, win }) {
+  const settings = getSettings();
+  let searchEngine = settings.searchEngine || "duckduckgo";
+  let wispUrl = settings.wispUrl || WISP_PRESETS[0].url;
+  let tabs = [];
+  let activeId = null;
+  let history = [];
+  let bookmarks = loadJSON("veltrion.bookmarks", []);
+  let browsing = loadJSON("veltrion.history", []);
+
+  const tabStrip = h("div", { class: "browser-tabs" });
+  const omni = h("input", {
+    type: "text",
+    placeholder: "Search or enter address",
+    spellcheck: "false",
+    autocomplete: "off",
+    "aria-label": "Address and search bar",
+  });
+  const statusText = h("span", {}, "relay idle");
+  const statusDot = h("span", { class: "dot", style: { color: "var(--dim)" } });
+  const statusRight = h("span", { class: "sep" }, `${WISP_PRESETS.length} relays known`);
+
+  const backBtn = h("button", { class: "icon-btn", type: "button", title: "Back", onclick: () => go(-1) }, icon("back"));
+  const forwardBtn = h("button", { class: "icon-btn", type: "button", title: "Forward", onclick: () => go(1) }, icon("forward"));
+  const reloadBtn = h("button", { class: "icon-btn", type: "button", title: "Reload", onclick: () => reload() }, icon("refresh"));
+  const homeBtn = h("button", { class: "icon-btn", type: "button", title: "New tab", onclick: () => newTab() }, icon("home"));
+  const starBtn = h("button", { class: "icon-btn", type: "button", title: "Bookmark this page", onclick: () => toggleBookmark() }, icon("star"));
+  const shieldChip = h(
+    "button",
+    { class: "chip accent", type: "button", title: "Relay settings", onclick: (event) => toggleWispPanel(event) },
+    statusDot,
+    "wisp",
+  );
+  const menuBtn = h("button", { class: "icon-btn", type: "button", title: "Menu", onclick: (event) => openMenu(event) }, icon("dots"));
+
+  const bar = h(
+    "div",
+    { class: "browser-bar" },
+    backBtn,
+    forwardBtn,
+    reloadBtn,
+    homeBtn,
+    h("div", { class: "omni" }, icon("search"), omni, starBtn),
+    shieldChip,
+    menuBtn,
+  );
+
+  const viewport = h("div", { class: "viewport", "data-state": "idle" });
+  const statusBar = h("div", { class: "browser-status" }, statusDot, statusText, h("div", { class: "spacer", style: { flex: "1" } }), statusRight);
+
+  body.append(
+    h("div", { class: "browser" }, tabStrip, bar, viewport, statusBar),
+  );
+
+  /* ------------------------------------------------------------- tabs --- */
+  function loadJSON(key, fallback) {
+    try {
+      return JSON.parse(localStorage.getItem(key) || "null") ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  function saveJSON(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function renderTabStrip() {
+    tabStrip.replaceChildren(
+      ...tabs.map((tab) =>
+        h(
+          "div",
+          {
+            class: `btab${tab.id === activeId ? " active" : ""}`,
+            onclick: () => activate(tab.id),
+            onauxclick: (event) => {
+              if (event.button === 1) closeTab(tab.id);
+            },
+            title: tab.url || "New tab",
+          },
+          h("span", { class: "fav", style: { background: tab.home ? "linear-gradient(135deg,var(--accent),var(--accent-2))" : "#4b5563" } }),
+          h("span", { class: "t" }, tab.title || "New tab"),
+          h(
+            "button",
+            {
+              class: "x",
+              type: "button",
+              "aria-label": "Close tab",
+              onclick: (event) => {
+                event.stopPropagation();
+                closeTab(tab.id);
+              },
+            },
+            icon("close"),
+          ),
+        ),
+      ),
+      h("button", { class: "btab-add", type: "button", title: "New tab", onclick: () => newTab() }, icon("plus")),
+    );
+  }
+
+  function newTab(url = null) {
+    const tab = {
+      id: uid("tab"),
+      title: "New tab",
+      url: null,
+      frame: null,
+      home: true,
+      history: [],
+      index: -1,
+      loading: false,
+    };
+    tabs.push(tab);
+    activeId = tab.id;
+    showTab(tab);
+    renderTabStrip();
+    if (url) navigate(url, tab);
+    else omni.value = "";
+    setTimeout(() => omni.focus(), 40);
+    return tab;
+  }
+
+  function activate(id) {
+    activeId = id;
+    const tab = tabs.find((item) => item.id === id);
+    if (!tab) return;
+    showTab(tab);
+    renderTabStrip();
+    omni.value = tab.url || "";
+    updateNavState(tab);
+  }
+
+  function closeTab(id) {
+    const index = tabs.findIndex((tab) => tab.id === id);
+    if (index === -1) return;
+    tabs[index].frame?.remove();
+    tabs.splice(index, 1);
+    if (activeId === id) {
+      const next = tabs[Math.max(0, index - 1)];
+      if (next) activate(next.id);
+      else newTab();
+    }
+    renderTabStrip();
+  }
+
+  function showTab(tab) {
+    for (const item of tabs) {
+      if (item.frame) item.frame.style.display = item === tab ? "block" : "none";
+      if (item.homePage) item.homePage.style.display = item === tab ? "" : "none";
+    }
+    if (!tab.frame && !tab.homePage) renderNewTab(tab);
+    const home = tab.homePage;
+    if (home) home.style.display = "";
+    viewport.dataset.state = tab.url ? "browsing" : "idle";
+    omni.value = tab.url || "";
+    updateNavState(tab);
+  }
+
+  function updateNavState(tab) {
+    if (!tab) return;
+    backBtn.style.opacity = tab.index > 0 ? "1" : "0.35";
+    forwardBtn.style.opacity = tab.index >= 0 && tab.index < tab.history.length - 1 ? "1" : "0.35";
+    starBtn.style.color = bookmarks.some((item) => item.url === tab.url) ? "var(--warn)" : "";
+  }
+
+  /* ---------------------------------------------------------- new tab --- */
+  function renderNewTab(tab) {
+    const searchInput = h("input", {
+      placeholder: `Search with ${SEARCH[searchEngine].label}`,
+      spellcheck: "false",
+      onkeydown: (event) => {
+        if (event.key === "Enter") {
+          navigate(searchInput.value, tab);
+        }
+      },
+    });
+
+    const links = h(
+      "div",
+      { class: "quick-links" },
+      ...QUICK_LINKS.map((link) =>
+        h(
+          "button",
+          { class: "quick-link", type: "button", onclick: () => navigate(link.url, tab) },
+          h("span", { class: "ql-icon", style: { background: link.color, color: "#08080f" } }, link.glyph),
+          h("span", {}, link.label),
+        ),
+      ),
+    );
+
+    const note = h(
+      "div",
+      { class: "hint", style: { maxWidth: "520px", textAlign: "center" } },
+      "Traffic is relayed through the selected wisp server by the built-in proxy engine. Some sites (banking, DRM video) will refuse to work — that is the proxy, not Veltrion.",
+    );
+
+    const home = h(
+      "div",
+      { class: "newtab" },
+      h("div", { class: "newtab-mark" }, icon("browser"), h("span", {}, "Veltriax")),
+      h("div", { class: "newtab-search" }, icon("search"), searchInput),
+      links,
+      note,
+    );
+    tab.homePage = home;
+    viewport.append(home);
+    setTimeout(() => searchInput.focus(), 60);
+  }
+
+  /* --------------------------------------------------------- navigation --- */
+  async function navigate(target, tab = tabs.find((item) => item.id === activeId)) {
+    if (!tab) tab = newTab();
+    const url = normalizeTarget(target, searchEngine);
+    if (!url) return;
+
+    const isProxy = /^https?:/i.test(url);
+
+    if (!isProxy) {
+      tab.url = url;
+      tab.title = url;
+      tab.home = false;
+      tab.history = tab.history.slice(0, tab.index + 1);
+      tab.history.push(url);
+      tab.index = tab.history.length - 1;
+      if (tab.frame) {
+        tab.frame.remove();
+        tab.frame = null;
+      }
+      clearViewportExcept(tab);
+      renderTabStrip();
+      showTab(tab);
+      return;
+    }
+
+    if (tab.homePage) {
+      tab.homePage.remove();
+      tab.homePage = null;
+    }
+
+    statusText.textContent = "connecting relay…";
+    statusDot.style.color = "var(--warn)";
+
+    try {
+      await installTransport(wispUrl);
+    } catch (error) {
+      statusText.textContent = `relay failed: ${error.message}`;
+      statusDot.style.color = "var(--danger)";
+      desktop.toasts.error("Relay unreachable", `${wispUrl} — pick another wisp server in the toolbar.`);
+      return;
+    }
+
+    let controller;
+    try {
+      controller = await getController();
+    } catch (error) {
+      statusText.textContent = "proxy engine failed";
+      statusDot.style.color = "var(--danger)";
+      desktop.toasts.error("Proxy engine failed", error.message);
+      return;
+    }
+
+    if (!tab.frame) {
+      const frame = h("iframe", { title: "Veltriax", allow: "clipboard-write; fullscreen" });
+      tab.frame = frame;
+      viewport.append(frame);
+      frame.addEventListener("load", () => {
+        if (!tab.frame || !frame.contentWindow) return;
+        try {
+          const href = frame.contentWindow.location.href;
+          if (!href.startsWith(location.origin + PROXY_PREFIX)) return;
+          const decoded = controller.decodeUrl(href);
+          if (decoded && decoded !== tab.url) {
+            tab.url = decoded;
+            if (tab.id === activeId) omni.value = decoded;
+            updateNavState(tab);
+          }
+          if (!tab.loading) {
+            const title = frame.contentDocument?.title;
+            if (title) {
+              tab.title = title;
+              renderTabStrip();
+            }
+          }
+        } catch {
+          /* cross-origin while redirecting */
+        }
+        tab.loading = false;
+        statusText.textContent = "loaded";
+        statusDot.style.color = "var(--ok)";
+      });
+    }
+
+    for (const item of tabs) if (item.frame) item.frame.style.display = item.frame === tab.frame ? "block" : "none";
+
+    tab.loading = true;
+    tab.url = url;
+    tab.title = prettyUrl(url).replace(/^https?:\/\//, "").slice(0, 46);
+    tab.home = false;
+    tab.history = tab.history.slice(0, tab.index + 1);
+    tab.history.push(url);
+    tab.index = tab.history.length - 1;
+
+    try {
+      tab.frame.src = controller.encodeUrl(url);
+    } catch (error) {
+      tab.frame.src = `${PROXY_PREFIX}${encodeURIComponent(url)}`;
+    }
+
+    omni.value = url;
+    viewport.dataset.state = "browsing";
+    renderTabStrip();
+    updateNavState(tab);
+
+    browsing.unshift({ url, title: tab.title, at: Date.now() });
+    browsing = browsing.slice(0, 120);
+    saveJSON("veltrion.history", browsing);
+
+    statusText.textContent = `relaying via ${new URL(wispUrl).host}`;
+    statusDot.style.color = "var(--accent)";
+  }
+
+  function clearViewportExcept(tab) {
+    for (const item of tabs) {
+      if (item !== tab && item.frame) item.frame.remove();
+      if (item !== tab && item.homePage) item.homePage.remove();
+      if (item !== tab) {
+        item.frame = null;
+        item.homePage = null;
+      }
+    }
+  }
+
+  function go(delta) {
+    const tab = tabs.find((item) => item.id === activeId);
+    if (!tab || tab.index < 0) return;
+    const next = tab.index + delta;
+    if (next < 0 || next >= tab.history.length) return;
+    const url = tab.history[next];
+    tab.index = next - 1; // navigate() re-pushes
+    navigate(url, tab);
+  }
+
+  function reload() {
+    const tab = tabs.find((item) => item.id === activeId);
+    if (!tab) return;
+    if (!tab.url) {
+      tab.homePage?.remove();
+      tab.homePage = null;
+      renderNewTab(tab);
+      return;
+    }
+    navigate(tab.url, tab);
+  }
+
+  omni.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      navigate(omni.value);
+      omni.blur();
+    }
+    if (event.key === "Escape") omni.blur();
+  });
+
+  /* ------------------------------------------------------------ panels --- */
+  let wispPanel = null;
+
+  function closeWispPanel() {
+    wispPanel?.remove();
+    wispPanel = null;
+  }
+
+  async function toggleWispPanel() {
+    if (wispPanel) {
+      closeWispPanel();
+      return;
+    }
+    const customInput = h("input", { class: "input", placeholder: "wss://your-relay.example/wisp/", value: wispUrl });
+    const status = h("div", { class: "hint" }, "Pick a relay, or host your own with wisp-js.");
+
+    const apply = async (url) => {
+      wispUrl = url;
+      installedWisp = null;
+      saveSettings({ wispUrl: url });
+      desktop.wispState = { connected: true, url };
+      status.textContent = `probing ${url}…`;
+      status.className = "hint";
+      const result = await probeWisp(url);
+      if (result.ok) {
+        status.textContent = `reachable · ${result.ms} ms`;
+        status.className = "hint";
+        statusDot.style.color = "var(--ok)";
+        statusText.textContent = `relay ${new URL(url).host}`;
+        desktop.toasts.success("Relay selected", `${new URL(url).host} answered in ${result.ms} ms`);
+        setTimeout(closeWispPanel, 700);
+      } else {
+        status.textContent = "no handshake — the relay may block your network, or be offline. You can still try browsing.";
+        status.className = "hint";
+        statusDot.style.color = "var(--danger)";
+      }
+      renderOptions();
+    };
+
+    const optionsHost = h("div", { class: "stack", style: { gap: "2px" } });
+
+    function renderOptions() {
+      optionsHost.replaceChildren(
+        ...WISP_PRESETS.map((preset) =>
+          h(
+            "button",
+            {
+              class: `wisp-option${wispUrl === preset.url ? " active" : ""}`,
+              type: "button",
+              onclick: () => apply(preset.url),
+            },
+            icon(wispUrl === preset.url ? "check" : "globe"),
+            h("span", { class: "grow", style: { fontFamily: "var(--mono)", fontSize: "10.5px" } }, preset.url.replace("wss://", "")),
+            h("span", { class: "lat" }, preset.note.split(" · ")[0]),
+          ),
+        ),
+      );
+    }
+    renderOptions();
+
+    wispPanel = h(
+      "div",
+      { class: "wisp-panel" },
+      h(
+        "div",
+        { class: "row between", style: { marginBottom: "10px" } },
+        h("b", { style: { fontSize: "12.5px" } }, "Wisp relay"),
+        h("button", { class: "icon-btn", type: "button", onclick: closeWispPanel, "aria-label": "Close" }, icon("close")),
+      ),
+      h("div", { class: "hint", style: { marginBottom: "10px" } }, "The relay is the only server that sees your traffic. Pick one, or self-host wisp-js for full control."),
+      optionsHost,
+      h(
+        "div",
+        { class: "row", style: { gap: "6px", marginTop: "10px" } },
+        customInput,
+        h("button", { class: "btn small", type: "button", onclick: () => apply(customInput.value.trim()) }, "Use"),
+      ),
+      h(
+        "div",
+        { class: "row", style: { gap: "6px", marginTop: "10px" } },
+        h(
+          "button",
+          {
+            class: "btn small",
+            type: "button",
+            onclick: async () => {
+              status.textContent = "probing every relay…";
+              for (const preset of WISP_PRESETS) {
+                const result = await probeWisp(preset.url, 3000);
+                if (result.ok) {
+                  status.textContent = `auto-selected ${new URL(preset.url).host} (${result.ms} ms)`;
+                  await apply(preset.url);
+                  return;
+                }
+              }
+              status.textContent = "none of the relays answered from this network.";
+            },
+          },
+          icon("scan"),
+          "Auto-select fastest",
+        ),
+      ),
+      status,
+    );
+    body.append(wispPanel);
+  }
+
+  function openMenu(event) {
+    const x = event.clientX - 180;
+    const y = event.clientY + 12;
+    import("../shell/menu.js").then(({ showMenu }) => {
+      showMenu(x, y, [
+        { label: "New tab", icon: "plus", shortcut: "Ctrl+T", onClick: () => newTab() },
+        { label: "Reload", icon: "refresh", onClick: () => reload() },
+        { separator: true },
+        {
+          label: "Search engine…",
+          icon: "search",
+          onClick: () => {
+            const next = Object.keys(SEARCH).find((key) => key !== searchEngine) || "duckduckgo";
+            searchEngine = searchEngine === "duckduckgo" ? "google" : "duckduckgo";
+            saveSettings({ searchEngine });
+            desktop.toasts.info("Search engine", SEARCH[searchEngine].label);
+          },
+        },
+        { label: "Relay settings", icon: "globe", onClick: () => toggleWispPanel() },
+        { label: "History", icon: "history", onClick: () => showHistory() },
+        { label: "Bookmarks", icon: "star", onClick: () => showBookmarks() },
+        { separator: true },
+        {
+          label: "Open current page in a real tab",
+          icon: "external",
+          onClick: () => {
+            const tab = tabs.find((item) => item.id === activeId);
+            if (tab?.url) window.open(tab.url, "_blank", "noopener");
+            else desktop.toasts.info("Nothing to open", "Load a page first.");
+          },
+        },
+        {
+          label: "Clear history",
+          icon: "trash",
+          danger: true,
+          onClick: () => {
+            browsing = [];
+            saveJSON("veltrion.history", browsing);
+            desktop.toasts.info("History cleared", "Browsing history deleted.");
+          },
+        },
+      ]);
+    });
+  }
+
+  function showHistory() {
+    const win = desktop.wm.open({ key: "browser-history", title: "History", icon: "history", width: 520, height: 480 });
+    const list = h("div", { class: "installed-list", style: { padding: "14px" } });
+    if (!browsing.length) list.append(h("div", { class: "empty-state" }, icon("history"), h("div", {}, "Nothing here yet")));
+    else
+      list.replaceChildren(
+        ...browsing.slice(0, 60).map((entry) =>
+          h(
+            "button",
+            { class: "installed-item", type: "button", style: { textAlign: "left" }, onclick: () => { navigate(entry.url); win.close(); } },
+            h("span", { class: "app-icon", style: { "--app-color": "var(--accent-2)" } }, icon("globe")),
+            h("div", { class: "meta" }, h("b", {}, entry.title || entry.url), h("span", {}, entry.url)),
+          ),
+        ),
+      );
+    win.body.append(list);
+  }
+
+  function showBookmarks() {
+    const win = desktop.wm.open({ key: "browser-bookmarks", title: "Bookmarks", icon: "star", width: 520, height: 420 });
+    const list = h("div", { class: "installed-list", style: { padding: "14px" } });
+    if (!bookmarks.length) list.append(h("div", { class: "empty-state" }, icon("star"), h("div", {}, "No bookmarks yet — press the star in the address bar")));
+    else
+      list.replaceChildren(
+        ...bookmarks.map((entry) =>
+          h(
+            "div",
+            { class: "installed-item" },
+            h("span", { class: "app-icon", style: { "--app-color": "var(--warn)" } }, icon("star")),
+            h(
+              "button",
+              { class: "meta", type: "button", style: { textAlign: "left" }, onclick: () => { navigate(entry.url); win.close(); } },
+              h("b", {}, entry.title || entry.url),
+              h("span", {}, entry.url),
+            ),
+            h(
+              "button",
+              {
+                class: "icon-btn",
+                type: "button",
+                title: "Remove",
+                onclick: (event) => {
+                  bookmarks = bookmarks.filter((item) => item.url !== entry.url);
+                  saveJSON("veltrion.bookmarks", bookmarks);
+                  event.currentTarget.closest(".installed-item").remove();
+                },
+              },
+              icon("trash"),
+            ),
+          ),
+        ),
+      );
+    win.body.append(list);
+  }
+
+  function toggleBookmark() {
+    const tab = tabs.find((item) => item.id === activeId);
+    if (!tab?.url) {
+      desktop.toasts.info("Nothing to bookmark", "Open a page first.");
+      return;
+    }
+    const existing = bookmarks.findIndex((item) => item.url === tab.url);
+    if (existing >= 0) {
+      bookmarks.splice(existing, 1);
+      desktop.toasts.info("Bookmark removed", tab.title);
+    } else {
+      bookmarks.unshift({ url: tab.url, title: tab.title, at: Date.now() });
+      desktop.toasts.success("Bookmarked", tab.title);
+    }
+    saveJSON("veltrion.bookmarks", bookmarks);
+    updateNavState(tab);
+  }
+
+  /* ----------------------------------------------------------- shortcuts --- */
+  const onKey = (event) => {
+    const meta = event.metaKey || event.ctrlKey;
+    if (!body.isConnected) return;
+    if (meta && event.key.toLowerCase() === "l") {
+      event.preventDefault();
+      omni.focus();
+      omni.select();
+    }
+    if (meta && event.key.toLowerCase() === "t") {
+      event.preventDefault();
+      newTab();
+    }
+    if (meta && event.key.toLowerCase() === "r") {
+      event.preventDefault();
+      reload();
+    }
+  };
+  window.addEventListener("keydown", onKey);
+
+  /* ---------------------------------------------------------------- init --- */
+  newTab(args?.url ? args.url : null);
+  win.setTitle("Veltriax");
+  statusText.textContent = "relay idle";
+  starBtn.style.color = "";
+
+  return () => window.removeEventListener("keydown", onKey);
+}

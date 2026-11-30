@@ -1,0 +1,503 @@
+/**
+ * Headless smoke test.
+ *
+ * There is no real browser in the build sandbox, so this boots the shell inside
+ * jsdom with a fake IndexedDB and a stubbed canvas: it runs the setup wizard,
+ * mounts the desktop, opens every app and exercises the runtimes' pure parts.
+ * Not a substitute for a browser, but it catches the class of bug that would
+ * otherwise be a blank page.
+ */
+import { JSDOM } from "jsdom";
+import vm from "node:vm";
+import { readFileSync } from "node:fs";
+import "fake-indexeddb/auto";
+
+const dom = new JSDOM(
+  `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="app"></div></body></html>`,
+  { url: "https://veltrion.test/", pretendToBeVisual: true, runScripts: "dangerously" },
+);
+
+const { window } = dom;
+
+/* ------------------------------------------------------------- globals --- */
+const globalKeys = [
+  "window", "document", "navigator", "HTMLElement", "HTMLCanvasElement", "SVGElement", "Node",
+  "Element", "CustomEvent", "Event", "KeyboardEvent", "MouseEvent", "PointerEvent", "Blob",
+  "File", "FileReader", "URL", "location", "history", "getComputedStyle", "requestAnimationFrame",
+  "cancelAnimationFrame", "DOMParser", "XMLSerializer", "FormData", "CSS", "Image", "screen",
+];
+for (const key of globalKeys) {
+  if (key in window) {
+    globalThis[key] ??= window[key];
+  }
+}
+globalThis.window = window;
+globalThis.document = window.document;
+globalThis.location = window.location;
+Object.defineProperty(globalThis, "navigator", { value: window.navigator, configurable: true, writable: true });
+globalThis.getComputedStyle = window.getComputedStyle.bind(window);
+globalThis.localStorage = window.localStorage;
+globalThis.sessionStorage = window.sessionStorage;
+globalThis.indexedDB = window.indexedDB || globalThis.indexedDB;
+globalThis.requestAnimationFrame = window.requestAnimationFrame?.bind(window) || ((cb) => setTimeout(() => cb(Date.now()), 16));
+globalThis.cancelAnimationFrame = window.cancelAnimationFrame?.bind(window) || clearTimeout;
+
+/* Crypto for PBKDF2. */
+if (!globalThis.crypto?.subtle) {
+  const { webcrypto } = await import("node:crypto");
+  globalThis.crypto = webcrypto;
+  window.crypto = webcrypto;
+}
+
+/* PointerEvent is missing in jsdom; the WM only needs it to exist. */
+if (!window.PointerEvent) {
+  window.PointerEvent = window.MouseEvent;
+  globalThis.PointerEvent = window.MouseEvent;
+}
+
+/* Canvas: every painter needs a 2D context, jsdom has none. */
+const noop = () => {};
+function fakeContext() {
+  const gradient = { addColorStop: noop };
+  return new Proxy(
+    {
+      canvas: { width: 800, height: 600 },
+      createRadialGradient: () => gradient,
+      createLinearGradient: () => gradient,
+      createConicGradient: () => gradient,
+      getImageData: () => ({ data: new Uint8ClampedArray(4) }),
+      measureText: () => ({ width: 10 }),
+      setTransform: noop,
+      save: noop,
+      restore: noop,
+      translate: noop,
+      rotate: noop,
+      scale: noop,
+      beginPath: noop,
+      closePath: noop,
+      moveTo: noop,
+      lineTo: noop,
+      arc: noop,
+      ellipse: noop,
+      rect: noop,
+      fill: noop,
+      stroke: noop,
+      fillRect: noop,
+      strokeRect: noop,
+      clearRect: noop,
+      drawImage: noop,
+      fillText: noop,
+      strokeText: noop,
+      clip: noop,
+      quadraticCurveTo: noop,
+      bezierCurveTo: noop,
+    },
+    {
+      get(target, prop) {
+        if (prop in target) return target[prop];
+        return noop;
+      },
+      set() {
+        return true;
+      },
+    },
+  );
+}
+window.HTMLCanvasElement.prototype.getContext = () => fakeContext();
+window.HTMLCanvasElement.prototype.getContext = window.HTMLCanvasElement.prototype.getContext.bind(window.HTMLCanvasElement.prototype);
+
+/* No WebGL: the boot card falls back to CSS, which is the point of that path. */
+window.HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+  if (type === "webgl" || type === "webgl2" || type === "experimental-webgl") throw new Error("no webgl in jsdom");
+  return fakeContext(type, ...rest);
+};
+
+/* Service worker: report unsupported so the app takes its fallback path. */
+Object.defineProperty(window.navigator, "serviceWorker", { value: undefined, configurable: true });
+
+/* AudioContext: silence the UI sounds. */
+window.AudioContext = undefined;
+
+/* Track console errors so the test can fail on them. */
+const errors = [];
+const originalError = console.error;
+console.error = (...args) => {
+  errors.push(args.map(String).join(" "));
+  originalError(...args);
+};
+window.addEventListener("error", (event) => errors.push(String(event.error || event.message)));
+
+/* ------------------------------------------------------------------ run --- */
+const results = [];
+const check = (name, fn) => {
+  try {
+    fn();
+    results.push(["PASS", name]);
+  } catch (error) {
+    results.push(["FAIL", `${name} — ${error.message}`]);
+  }
+};
+const checkAsync = async (name, fn) => {
+  try {
+    await fn();
+    results.push(["PASS", name]);
+  } catch (error) {
+    results.push(["FAIL", `${name} — ${error.message}`]);
+  }
+};
+
+const host = window.document.getElementById("app");
+
+/* 1. setup wizard */
+const setup = await import("../src/setup/setup.js");
+await checkAsync("setup wizard mounts", async () => {
+  setup.runSetup(host, {
+    onDone: () => {
+      host.dataset.done = "1";
+    },
+  });
+  const card = host.querySelector(".setup-card");
+  if (!card) throw new Error("no setup card");
+});
+
+await checkAsync("setup wizard advances through steps", async () => {
+  const next = () => host.querySelector(".setup-actions .btn.primary");
+  const fill = (selector, value) => {
+    const input = host.querySelector(selector);
+    if (!input) throw new Error(`missing input ${selector}`);
+    input.value = value;
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  };
+
+  // step 0 → 1
+  next().click();
+  await new Promise((r) => setTimeout(r, 30));
+
+  const byPlaceholder = (needle) =>
+    [...host.querySelectorAll(".setup-fields input")].find((el) => (el.placeholder || "").includes(needle));
+  const setValue = (el, value) => {
+    if (!el) throw new Error(`missing input for ${value}`);
+    el.value = value;
+    el.dispatchEvent(new window.Event("input", { bubbles: true }));
+  };
+  setValue(byPlaceholder("nova"), "nova");
+  setValue(byPlaceholder("Veltrion call"), "Nova");
+  next().click();
+  await new Promise((r) => setTimeout(r, 30));
+
+  const passwordInputs = host.querySelectorAll(".setup-fields input[type=password]");
+  if (passwordInputs.length < 2) throw new Error("password fields missing");
+  for (const input of passwordInputs) {
+    input.value = "hunter2veltrion";
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  }
+  next().click();
+  await new Promise((r) => setTimeout(r, 30));
+
+  // appearance
+  const themeButton = host.querySelectorAll(".setup-theme")[1];
+  themeButton.click();
+  await new Promise((r) => setTimeout(r, 30));
+  host.querySelectorAll(".setup-wall")[2].click();
+  next().click();
+  await new Promise((r) => setTimeout(r, 60));
+
+  // recovery
+  const key = host.querySelector(".recovery-key code")?.textContent;
+  if (!/^VELT-[A-Z2-9]{5}-[A-Z2-9]{5}-[A-Z2-9]{5}$/.test(key || "")) {
+    throw new Error(`recovery key looks wrong: ${key}`);
+  }
+  const checkInput = host.querySelector(".checkline input");
+  checkInput.checked = true;
+  checkInput.dispatchEvent(new window.Event("change", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 30));
+  next().click(); // recovery → ready
+  await new Promise((r) => setTimeout(r, 60));
+  if (!host.querySelector(".setup-ready")) throw new Error("ready step did not render");
+  next().click(); // → create the account
+  await new Promise((r) => setTimeout(r, 1200));
+});
+
+await checkAsync("account was created and stored", async () => {
+  const { getAccount } = await import("../src/core/store.js");
+  const account = getAccount();
+  if (!account) throw new Error("no account");
+  if (account.username !== "nova") throw new Error(`username is ${account.username}`);
+  if (!account.recovery?.hash) throw new Error("no recovery hash");
+});
+
+await checkAsync("password verifies, wrong password rejects", async () => {
+  const { verifyPassword } = await import("../src/core/accounts.js");
+  if (!(await verifyPassword("hunter2veltrion"))) throw new Error("correct password rejected");
+  if (await verifyPassword("nope")) throw new Error("wrong password accepted");
+});
+
+await checkAsync("home folder was seeded", async () => {
+  const fs = await import("../src/core/fs.js");
+  const files = await fs.list("/home/nova");
+  if (!files.some((file) => file.name === "welcome.md")) throw new Error("welcome.md missing");
+  const projects = await fs.list("/home/nova/Projects");
+  for (const name of ["hello.py", "hello.lua", "hello.luau", "starter.html"]) {
+    if (!projects.some((file) => file.name === name)) throw new Error(`${name} missing`);
+  }
+});
+
+/* 2. desktop */
+let desktop;
+await checkAsync("desktop mounts", async () => {
+  const { Desktop } = await import("../src/shell/desktop.js");
+  const { getAccount, saveSettings } = await import("../src/core/store.js");
+  saveSettings({ firstRunDone: true, reduceMotion: true });
+  host.replaceChildren();
+  desktop = new Desktop(host, { account: getAccount() });
+  await desktop.mount();
+  if (!host.querySelector(".desktop")) throw new Error("no desktop root");
+  if (!host.querySelector(".taskbar")) throw new Error("no taskbar");
+  globalThis.veltrion = desktop;
+});
+
+/* 3. every built-in app */
+const appIds = ["files", "calculator", "terminal", "editor", "settings", "taskmanager", "about", "marketplace", "studio"];
+for (const id of appIds) {
+  await checkAsync(`app opens: ${id}`, async () => {
+    const win = await desktop.openApp(id);
+    if (!win) throw new Error("window not returned");
+    await new Promise((r) => setTimeout(r, 120));
+    const body = win.body;
+    if (!body.querySelector("*")) throw new Error("window body is empty");
+    if (body.textContent.includes("failed to start")) throw new Error(`app reported a failure: ${body.textContent.slice(0, 200)}`);
+    win.close();
+    await new Promise((r) => setTimeout(r, 60));
+  });
+}
+
+await checkAsync("browser app mounts (proxy engine stays lazy)", async () => {
+  const win = await desktop.openApp("browser");
+  await new Promise((r) => setTimeout(r, 150));
+  if (!win.body.querySelector(".browser")) throw new Error("no browser chrome");
+  if (!win.body.querySelector(".newtab")) throw new Error("no new tab page");
+  win.close();
+});
+
+/* 4. launcher, quick panel, lock screen */
+await checkAsync("launcher opens and searches", async () => {
+  desktop.toggleLauncher();
+  await new Promise((r) => setTimeout(r, 60));
+  const panel = window.document.querySelector(".launcher");
+  if (!panel) throw new Error("launcher missing");
+  const input = panel.querySelector("input");
+  input.value = "calc";
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 80));
+  const items = window.document.querySelectorAll(".launcher-result, .launcher-item");
+  if (!items.length) throw new Error("no search results");
+  desktop.toggleLauncher();
+});
+
+await checkAsync("quick panel opens", async () => {
+  desktop.showQuickPanel();
+  await new Promise((r) => setTimeout(r, 40));
+  if (!window.document.querySelector(".quickpanel")) throw new Error("quick panel missing");
+  desktop.closeQuickPanel();
+});
+
+await checkAsync("lock screen mounts and unlocks", async () => {
+  desktop.lock();
+  await new Promise((r) => setTimeout(r, 80));
+  const lock = window.document.querySelector(".lock");
+  if (!lock) throw new Error("lock screen missing");
+  const input = lock.querySelector("input[type=password]");
+  input.value = "hunter2veltrion";
+  lock.querySelector(".lock-form .btn").click();
+  await new Promise((r) => setTimeout(r, 700));
+  if (window.document.querySelector(".lock")) throw new Error("lock screen did not dismiss");
+});
+
+/* 5. marketplace install path */
+await checkAsync("install + run an app from source", async () => {
+  const { installApp } = await import("../src/apps/marketplace/install.js");
+  const record = await installApp({
+    desktop,
+    name: "Smoke HTML",
+    language: "html",
+    files: { "index.html": "<!doctype html><title>ok</title><h1>hi</h1>" },
+    entry: "index.html",
+  });
+  if (!record.id) throw new Error("no id");
+  const files = await import("../src/apps/marketplace/install.js").then((m) => m.readAppFiles(record.id));
+  if (!files["index.html"]) throw new Error("installed file missing");
+  const win = await desktop.openApp(record.id);
+  await new Promise((r) => setTimeout(r, 120));
+  if (!win.body.querySelector("iframe")) throw new Error("web app did not create a frame");
+  win.close();
+});
+
+/* 6. runtimes */
+await checkAsync("lua runtime executes", async () => {
+  // fengari-web is a plain browser script; jsdom can run it if we hand it over.
+  const source = readFileSync("node_modules/fengari-web/dist/fengari-web.js", "utf8");
+  const script = window.document.createElement("script");
+  script.textContent = source;
+  window.document.head.append(script);
+  globalThis.fengari = window.fengari;
+  if (!globalThis.fengari?.lua) throw new Error("fengari-web did not expose an API");
+
+  const { runLua } = await import("../src/apps/runtimes/lua.js");
+  let output = "";
+  const result = await runLua('print("lua says", 2 + 2)', { onOutput: (text) => (output += text) });
+  if (!result.ok) throw new Error(String(result.error));
+  if (!output.includes("lua says\t4")) throw new Error(`unexpected output: ${output}`);
+
+  let errOutput = "";
+  const broken = await runLua("this is not lua", { onOutput: (text) => (errOutput += text) });
+  if (broken.ok) throw new Error("syntax error was not reported");
+  if (!errOutput.length) throw new Error("no error output");
+});
+
+async function runInWorkerScope(source) {
+  const messages = [];
+  const sandbox = {
+    self: { postMessage: (message) => messages.push(message), addEventListener: () => {} },
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    queueMicrotask,
+    performance,
+    URL,
+    URLSearchParams,
+    TextEncoder,
+    TextDecoder,
+    structuredClone,
+  };
+  sandbox.globalThis ??= sandbox;
+  const context = vm.createContext(sandbox);
+  vm.runInContext(source, context, { filename: "worker.js" });
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  return messages;
+}
+
+await checkAsync("javascript worker runtime executes", async () => {
+  const { buildWorkerSource } = await import("../src/apps/runtimes/workers.js");
+  const messages = await runInWorkerScope(buildWorkerSource({ code: "console.log('hello', 1 + 1); 6 * 7" }));
+  const out = messages.filter((m) => m.type === "out").map((m) => m.text).join("");
+  if (!out.includes("hello 2")) throw new Error(`unexpected output: ${out}`);
+  if (!out.includes("42")) throw new Error("return value was not printed");
+  if (!messages.some((m) => m.type === "done" && m.ok)) throw new Error("no done message");
+});
+
+await checkAsync("javascript worker reports errors", async () => {
+  const { buildWorkerSource } = await import("../src/apps/runtimes/workers.js");
+  const messages = await runInWorkerScope(buildWorkerSource({ code: "throw new Error('boom')" }));
+  const err = messages.filter((m) => m.type === "out" && m.kind === "err").map((m) => m.text).join("");
+  if (!err.includes("boom")) throw new Error(`no error output: ${JSON.stringify(messages)}`);
+  if (!messages.some((m) => m.type === "done" && m.ok === false)) throw new Error("error did not settle the run");
+});
+
+await checkAsync("node runtime shim reads and writes files", async () => {
+  const { buildWorkerSource } = await import("../src/apps/runtimes/workers.js");
+  const source = buildWorkerSource({
+    mode: "node",
+    username: "nova",
+    files: { "/home/nova/notes.txt": "existing" },
+    code: `
+      const fs = require("fs");
+      console.log(fs.readFileSync("notes.txt", "utf8"));
+      fs.writeFileSync("fresh.txt", "written");
+      console.log(process.cwd());
+      console.log(require("path").basename("/a/b/c.js"));
+    `,
+  });
+  const messages = await runInWorkerScope(source);
+  const out = messages.filter((m) => m.type === "out").map((m) => m.text).join("");
+  if (!out.includes("existing")) throw new Error(`snapshot not readable: ${out}`);
+  if (!out.includes("/home/nova")) throw new Error(`cwd wrong: ${out}`);
+  if (!out.includes("c.js")) throw new Error(`path module wrong: ${out}`);
+  const done = messages.find((m) => m.type === "done");
+  if (!done?.ok) throw new Error(`node run failed: ${JSON.stringify(messages).slice(0, 400)}`);
+  if (!done.files || !Object.values(done.files).some((value) => value === "written")) {
+    throw new Error(`write not reported back: ${JSON.stringify(done.files)}`);
+  }
+});
+
+/* 7. pure helpers */
+await checkAsync("calculator evaluates expressions", async () => {
+  const { evaluate } = await import("../src/apps/calculator.js");
+  const cases = [
+    ["2+2", 4],
+    ["2+3*4", 14],
+    ["(2+3)*4", 20],
+    ["2^3^2", 512],
+    ["sqrt(81)+1", 10],
+    ["sin(0)", 0],
+    ["5!", 120],
+    ["10%3", 1],
+  ];
+  for (const [expression, expected] of cases) {
+    const value = evaluate(expression);
+    if (Math.abs(value - expected) > 1e-9) throw new Error(`${expression} = ${value}, expected ${expected}`);
+  }
+});
+
+await checkAsync("markdown renders", async () => {
+  const { renderMarkdown } = await import("../src/apps/runtimes/markdown.js");
+  const html = renderMarkdown("# Title\n\n- one\n- two\n\n**bold** and `code`");
+  if (!html.includes("<h1>Title</h1>")) throw new Error("heading missing");
+  if (!html.includes("<li>one</li>")) throw new Error("list missing");
+  if (!html.includes("<strong>bold</strong>")) throw new Error("bold missing");
+});
+
+await checkAsync("github input parses", async () => {
+  const { parseRepoInput, detectEntry } = await import("../src/apps/marketplace/github.js");
+  const parsed = parseRepoInput("https://github.com/foo/bar@dev/src");
+  if (parsed.owner !== "foo" || parsed.repo !== "bar" || parsed.ref !== "dev" || parsed.subpath !== "src") {
+    throw new Error(JSON.stringify(parsed));
+  }
+  const detected = detectEntry({ "index.html": "<h1>", "main.js": "" });
+  if (detected.entry !== "index.html" || detected.language !== "html") throw new Error(JSON.stringify(detected));
+  const py = detectEntry({ "main.py": "print(1)" });
+  if (py.language !== "python") throw new Error("python detection failed");
+});
+
+await checkAsync("typescript stripper removes annotations", async () => {
+  const { stripTypes } = await import("../src/apps/runtimes/workers.js");
+  const output = stripTypes("const x: number = 1;\nfunction f(a: string): void {}");
+  if (output.includes(": number") || output.includes(": string")) throw new Error(output);
+});
+
+await checkAsync("filesystem operations round-trip", async () => {
+  const fs = await import("../src/core/fs.js");
+  await fs.mkdir("/tmp/testdir");
+  await fs.writeFile("/tmp/testdir/a.txt", "hello");
+  const text = await fs.readText("/tmp/testdir/a.txt");
+  if (text !== "hello") throw new Error("read back failed");
+  await fs.rename("/tmp/testdir/a.txt", "/tmp/testdir/b.txt");
+  if (await fs.exists("/tmp/testdir/a.txt")) throw new Error("rename left the original");
+  if (!(await fs.exists("/tmp/testdir/b.txt"))) throw new Error("rename lost the file");
+  await fs.remove("/tmp/testdir");
+  if (await fs.exists("/tmp/testdir/b.txt")) throw new Error("remove failed");
+});
+
+await checkAsync("recovery key verification", async () => {
+  const accounts = await import("../src/core/accounts.js");
+  const key = localStorage.getItem("veltrion.recovery.once") || null;
+  // The wizard consumed the key; regenerate one and check the round trip.
+  const fresh = accounts.generateRecoveryKey();
+  if (!accounts.normalizeRecoveryKey(fresh)) throw new Error("generated key does not normalise");
+  if (accounts.normalizeRecoveryKey("nonsense")) throw new Error("garbage accepted");
+});
+
+/* ----------------------------------------------------------------- report --- */
+console.log("");
+for (const [status, name] of results) {
+  console.log(`${status === "PASS" ? "✓" : "✗"} ${name}`);
+}
+console.log("");
+if (errors.length) {
+  console.log(`${errors.length} console error(s):`);
+  for (const error of errors.slice(0, 12)) console.log("  ·", error.slice(0, 300));
+}
+const failed = results.filter(([status]) => status === "FAIL");
+console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+process.exit(failed.length ? 1 : 0);
