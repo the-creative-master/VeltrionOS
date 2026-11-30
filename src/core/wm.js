@@ -38,7 +38,10 @@ export function createWindowManager(layer, taskbarLayer) {
     emit("windows", snapshot());
   }
 
-  const isCompact = () => window.matchMedia("(max-width: 900px)").matches;
+  const isCompact = () => {
+    if (typeof window.matchMedia === "function") return window.matchMedia("(max-width: 900px)").matches;
+    return window.innerWidth <= 900;
+  };
 
   function bounds() {
     return {

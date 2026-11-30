@@ -1,3 +1,12 @@
+/**
+ * Screenshot harness (development only).
+ *
+ * Needs a Chromium you can drive: `npm i -D puppeteer-core` plus either a local
+ * Chrome via CHROME_BIN or @sparticuz/chromium. The app itself has no such
+ * dependency — this file is only used to eyeball layouts at different widths:
+ *
+ *   VIEWPORT=390x844 node scripts/shots-mobile.mjs
+ */
 import { mkdirSync } from "node:fs";
 import puppeteer from "puppeteer-core";
 

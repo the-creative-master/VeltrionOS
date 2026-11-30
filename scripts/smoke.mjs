@@ -112,6 +112,21 @@ window.HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
   return fakeContext(type, ...rest);
 };
 
+/* matchMedia: not implemented in every jsdom build. */
+if (typeof window.matchMedia !== "function") {
+  window.matchMedia = (query) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  });
+  globalThis.matchMedia = window.matchMedia;
+}
+
 /* Service worker: report unsupported so the app takes its fallback path. */
 Object.defineProperty(window.navigator, "serviceWorker", { value: undefined, configurable: true });
 
@@ -135,6 +150,7 @@ const check = (name, fn) => {
     results.push(["PASS", name]);
   } catch (error) {
     results.push(["FAIL", `${name} — ${error.message}`]);
+    console.log("FAIL", name, error.stack?.split("\n").slice(0, 5).join("\n"));
   }
 };
 const checkAsync = async (name, fn) => {
@@ -143,6 +159,7 @@ const checkAsync = async (name, fn) => {
     results.push(["PASS", name]);
   } catch (error) {
     results.push(["FAIL", `${name} — ${error.message}`]);
+    console.log("FAIL", name, error.stack?.split("\n").slice(0, 6).join("\n"));
   }
 };
 
