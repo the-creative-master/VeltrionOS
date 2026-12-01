@@ -1,11 +1,12 @@
 name: Deploy to GitHub Pages
 
-# Publishes the built OS two ways, because GitHub Pages can be pointed at either:
-#   1. "Deploy from a branch" → every run force-pushes dist/ to `gh-pages`.
-#   2. "GitHub Actions"       → the same run also uploads the Pages artifact.
-# Change the source in Settings → Pages; whichever one is selected picks the
-# deploy up. Pushing to gh-pages needs nothing but `contents: write`, so it works
-# on repositories whose Pages settings cannot be changed through the API.
+# Pages on this repository serves **main / root** ("Deploy from a branch"), so the
+# build is committed straight back into main, next to the sources: `npm run build`
+# emits `dist/`, the step copies it over the repository root, and the commit lands
+# on main where Pages picks it up. No second branch, no Pages API call.
+#
+# The entry HTML is `shell.html` (dev) — the build renames it to `index.html`, so
+# the deployed page and the Vite entry never collide.
 
 on:
   push:
@@ -19,22 +20,19 @@ on:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  build:
+  publish:
     runs-on: ubuntu-latest
-    outputs:
-      mode: ${{ steps.pages.outputs.mode }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -51,46 +49,22 @@ jobs:
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
 
-      - name: Read the Pages source
-        id: pages
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the build into main
         run: |
-          mode=$(gh api "repos/${{ github.repository }}/pages" -q .build_type 2>/dev/null || echo none)
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          echo "Pages is serving from: $mode"
+          git config user.name "veltrion-bot"
+          git config user.email "veltrion-bot@users.noreply.github.com"
 
-      # Branch source: the built site lands on `gh-pages`, Jekyll disabled.
-      - name: Publish build to the gh-pages branch
-        uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./dist
-          publish_branch: gh-pages
-          force_orphan: true
-          user_name: veltrion-bot
-          user_email: veltrion-bot@users.noreply.github.com
-          commit_message: "Deploy ${{ github.sha }}"
+          # Hashed bundles are replaced wholesale so old files cannot linger;
+          # the vendored runtimes keep their names and are simply overwritten.
+          rm -rf assets
+          cp -r dist/. .
+          rm -rf dist
+          touch .nojekyll
 
-      # Actions source: the identical build goes out as the Pages artifact.
-      - uses: actions/configure-pages@v5
-        if: steps.pages.outputs.mode == 'workflow'
-        with:
-          enablement: true
-
-      - uses: actions/upload-pages-artifact@v3
-        if: steps.pages.outputs.mode == 'workflow'
-        with:
-          path: dist
-
-  deploy:
-    needs: build
-    if: needs.build.outputs.mode == 'workflow'
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Build unchanged — Pages already has this one."
+            exit 0
+          fi
+          git commit -m "Pages: build ${{ github.sha }} [skip ci]"
+          git push origin "HEAD:main"
