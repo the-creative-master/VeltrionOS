@@ -7,7 +7,7 @@
  */
 import { h, sleep } from "../core/dom.js";
 import { icon } from "../core/icons.js";
-import { getSettings, saveSettings, on, idbAll, idbDelete, emit } from "../core/store.js";
+import { getSettings, saveSettings, on, idbAll, idbDelete, emit, WINDOW_SESSION_KEY } from "../core/store.js";
 import { applyTheme, mountWallpaper } from "../theme/themes.js";
 import { createWindowManager } from "../core/wm.js";
 import { createTaskbar } from "./taskbar.js";
@@ -23,6 +23,10 @@ import { setSoundEnabled, setVolume, sound } from "../core/sound.js";
 import { formatBytes } from "../core/dom.js";
 import * as fs from "../core/fs.js";
 
+/* Windows come back after a reload, the way a real session does. */
+const SESSION_MAX_AGE = 1000 * 60 * 60 * 72;
+const SESSION_MAX_WINDOWS = 12;
+
 export class Desktop {
   constructor(host, { account }) {
     this.host = host;
@@ -32,6 +36,8 @@ export class Desktop {
     this.brightness = 100;
     this.wispState = { connected: false, url: getSettings().wispUrl };
     this.openWindows = new Map();
+    this.restoring = false;
+    this.sessionTimer = null;
     this.settings = getSettings();
   }
 
@@ -71,9 +77,16 @@ export class Desktop {
     this.bindKeys();
     this.bindDesktopMenu();
 
-    const offWindows = on("windows", () => this.taskbar?.renderButtons());
+    const offWindows = on("windows", () => {
+      this.taskbar?.renderButtons();
+      this.scheduleSessionSave();
+    });
     const offSettings = on("settings", () => this.applySettings());
     this.cleanupFns = [offWindows, offSettings];
+
+    if (this.settings.restoreSession !== false) {
+      this.restoreSession().catch((error) => console.warn("Veltrion: session restore failed", error));
+    }
 
     if (this.account) {
       const hour = new Date().getHours();
@@ -132,7 +145,84 @@ export class Desktop {
     return getAppDef(id) || this.installedApps.find((app) => app.id === id) || null;
   }
 
-  async openApp(id, args = {}) {
+  sessionSafeArgs(args) {
+    const safe = {};
+    for (const [key, value] of Object.entries(args || {})) {
+      if (["string", "number", "boolean"].includes(typeof value)) safe[key] = value;
+    }
+    return safe;
+  }
+
+  /* ------------------------------------------------------------- session --- */
+  sessionSnapshot() {
+    const windows = this.wm
+      .list()
+      .filter((win) => win.key && this.resolveApp(win.key))
+      .slice(0, SESSION_MAX_WINDOWS)
+      .map((win) => ({
+        key: win.key,
+        args: win.sessionArgs || {},
+        geometry: { ...win.geometry },
+        minimized: Boolean(win.minimized),
+      }));
+    return { at: Date.now(), windows };
+  }
+
+  scheduleSessionSave() {
+    if (this.restoring) return;
+    clearTimeout(this.sessionTimer);
+    this.sessionTimer = setTimeout(() => this.saveSession(), 600);
+  }
+
+  saveSession() {
+    if (this.restoring) return;
+    try {
+      localStorage.setItem(WINDOW_SESSION_KEY, JSON.stringify(this.sessionSnapshot()));
+    } catch {
+      /* storage full or blocked — a session is a nicety, not a promise */
+    }
+  }
+
+  async restoreSession() {
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(WINDOW_SESSION_KEY) || "null");
+    } catch {
+      return 0;
+    }
+    if (!saved || !Array.isArray(saved.windows) || !saved.windows.length) return 0;
+    if (Date.now() - (saved.at || 0) > SESSION_MAX_AGE) {
+      localStorage.removeItem(WINDOW_SESSION_KEY);
+      return 0;
+    }
+
+    this.restoring = true;
+    let opened = 0;
+    for (const entry of saved.windows) {
+      if (!entry?.key || !this.resolveApp(entry.key)) continue;
+      try {
+        const win = await this.openApp(entry.key, entry.args || {}, {
+          geometry: entry.geometry,
+          minimized: entry.minimized,
+        });
+        if (win) opened++;
+      } catch (error) {
+        console.warn(`Veltrion: could not reopen ${entry.key}`, error);
+      }
+    }
+    this.restoring = false;
+    if (opened) {
+      this.toasts.info(
+        "Session restored",
+        `${opened} window${opened === 1 ? "" : "s"} reopened where you left them.`,
+        { iconName: "layers", duration: 5000 },
+      );
+    }
+    this.scheduleSessionSave();
+    return opened;
+  }
+
+  async openApp(id, args = {}, options = {}) {
     const def = this.resolveApp(id);
     if (!def) {
       this.toasts.error("App not found", `No application called “${id}” is installed.`);
@@ -159,7 +249,15 @@ export class Desktop {
       minWidth: def.window?.minWidth || 340,
       minHeight: def.window?.minHeight || 240,
       resizable: def.window?.resizable !== false,
+      geometry: options.geometry || null,
+      minimized: Boolean(options.minimized),
     });
+
+    /* What it takes to reopen this window later: the app and how it was
+       launched, never anything that cannot survive a JSON round trip. */
+    win.sessionArgs = this.sessionSafeArgs(args);
+    win.onGeometry = () => this.scheduleSessionSave();
+    this.scheduleSessionSave();
 
     sound.open?.();
 

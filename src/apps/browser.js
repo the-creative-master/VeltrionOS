@@ -69,18 +69,14 @@ function saveSitePrefs(prefs) {
   }
 }
 
-/** Site key: `www.` is irrelevant, and every Reddit host shares one policy. */
+/** Site key: `www.` is the same site as the bare host. */
 export function siteKey(host) {
-  const clean = String(host || "").toLowerCase().replace(/^www\./, "");
-  if (/(^|\.)reddit\.com$/.test(clean)) return "reddit.com";
-  return clean;
+  return String(host || "").toLowerCase().replace(/^www\./, "");
 }
 
 export function sitePref(host) {
   const prefs = loadSitePrefs()[siteKey(host)] || {};
-  /* `classic` is off by default: Reddit serves old.reddit.com more bot-hostile
-     than the main site, so the normal address is tried first. */
-  return { cookies: prefs.cookies !== false, classic: prefs.classic === true };
+  return { cookies: prefs.cookies !== false };
 }
 
 export function setSitePref(host, patch) {
@@ -99,25 +95,21 @@ async function enforceCookiePolicy() {
   return cookies.enforcePolicy((domain) => prefs[siteKey(domain)]?.cookies !== false);
 }
 
+/* Wording shared by the "we do not serve this network" pages that big sites
+   put in front of proxy traffic. */
 const BLOCK_MARKERS = [
-  "whoa there, pardner",
   "blocked due to a network policy",
   "your request has been blocked",
   "we're sorry, but this request was blocked",
   "blocked by network security",
-  "use your developer token",
   "blocked by our network security",
+  "access denied by network security",
 ];
 
-/** Reddit's “whoa there, pardner” block page, recognised by its own wording. */
 export function looksBlocked(text) {
   const haystack = String(text || "").slice(0, 6000).toLowerCase();
   if (!haystack) return false;
   return BLOCK_MARKERS.some((marker) => haystack.includes(marker));
-}
-
-export function isRedditHost(host) {
-  return /(^|\.)reddit\.com$/i.test(String(host || ""));
 }
 
 const SEARCH = {
@@ -132,7 +124,6 @@ const QUICK_LINKS = [
   { label: "Google", url: "https://www.google.com", glyph: "G", color: "#4285f4" },
   { label: "YouTube", url: "https://www.youtube.com", glyph: "▶", color: "#ff0033" },
   { label: "Wikipedia", url: "https://en.wikipedia.org", glyph: "W", color: "#e5e5e5" },
-  { label: "Reddit", url: "https://old.reddit.com", glyph: "r", color: "#ff4500" },
   { label: "GitHub", url: "https://github.com", glyph: "◉", color: "#8b5cf6" },
   { label: "HN", url: "https://news.ycombinator.com", glyph: "Y", color: "#ff6600" },
   { label: "Twitch", url: "https://www.twitch.tv", glyph: "T", color: "#9146ff" },
@@ -305,34 +296,6 @@ function hostOf(url) {
   }
 }
 
-/**
- * Some sites simply do not survive a proxy: Reddit's shreddit shell is a
- * JS + WebSocket app that reloads itself out of the rewrite, while the classic
- * site is plain server-rendered HTML. When such a host fails we retry once on
- * the lightweight equivalent instead of showing an error page.
- */
-const SITE_FALLBACKS = [
-  {
-    test: /^(www\.|new\.|m\.|np\.)?reddit\.com$/i,
-    host: "old.reddit.com",
-    label: "old Reddit",
-    why: "Reddit's app shell is JavaScript-heavy — the classic site is plain HTML and loads properly through the proxy.",
-  },
-];
-
-export function siteFallback(url) {
-  try {
-    const parsed = new URL(url);
-    const rule = SITE_FALLBACKS.find((item) => item.test.test(parsed.hostname));
-    if (!rule) return null;
-    const next = new URL(parsed.href);
-    next.hostname = rule.host;
-    if (next.href === parsed.href) return null;
-    return { url: next.href, label: rule.label, why: rule.why };
-  } catch {
-    return null;
-  }
-}
 
 function normalizeTarget(input, engine = "duckduckgo") {
   const value = String(input || "").trim();
@@ -432,7 +395,7 @@ export function mount({ body, desktop, args, win }) {
   );
   const siteChip = h(
     "button",
-    { class: "chip", type: "button", title: "Site settings: cookies and classic mode", onclick: () => toggleSitePanel() },
+    { class: "chip", type: "button", title: "Site settings: cookies", onclick: () => toggleSitePanel() },
     icon("shield"),
     "site",
   );
@@ -600,7 +563,7 @@ export function mount({ body, desktop, args, win }) {
     const note = h(
       "div",
       { class: "hint", style: { maxWidth: "520px", textAlign: "center" } },
-      "Traffic is relayed through the selected wisp server by the built-in proxy engine. Some sites (banking, DRM video) will refuse to work, and Reddit's app shell is unreliable — the Reddit tile opens the classic site, which does.",
+      "Traffic is relayed through the selected wisp server by the built-in proxy engine. Some sites (banking, DRM video) refuse proxy traffic outright, and heavy JavaScript app shells are hit and miss.",
     );
 
     const home = h(
@@ -656,20 +619,13 @@ export function mount({ body, desktop, args, win }) {
     bar.after(notice);
   }
 
-  /* Reddit answers datacenter addresses with a block page. There are only two
-     honest ways past it through this browser: speak TLS the way the browser
-     does, and come from a different address (a different relay). */
+  /* Big sites answer proxy traffic with a "blocked by network security" page.
+     There are only two honest ways past it from here: speak TLS the way the
+     browser does, and come from a different address (another relay). */
   function handleBlockedPage(tab) {
     /* load + the delayed checks can all see the same page; handle it once. */
     if (tab.blockedAt && Date.now() - tab.blockedAt < 2500) return;
     tab.blockedAt = Date.now();
-
-    const host = hostOf(tab.url || "");
-    if (!isRedditHost(host)) {
-      statusText.textContent = "blocked by the site";
-      statusDot.style.color = "var(--danger)";
-      return;
-    }
 
     /* 1. libcurl's TLS fingerprint reads as a script; the browser's does not. */
     if (!tab.transportSwitched) {
@@ -680,7 +636,7 @@ export function mount({ body, desktop, args, win }) {
       /* The relay answered fine — only the TLS fingerprint changes, so keep it. */
       saveSettings({ wispTransport: other });
       statusText.textContent = `retrying with ${TRANSPORTS[other].label}…`;
-      desktop.toasts.info("Retrying with the browser's TLS", `${TRANSPORTS[other].label} looks like Chrome to Reddit instead of a script.`);
+      desktop.toasts.info("Retrying with the browser's TLS", `${TRANSPORTS[other].label} looks like the browser itself instead of a script.`);
       const target = tab.url;
       setTimeout(() => {
         if (target) navigate(target, tab);
@@ -688,9 +644,9 @@ export function mount({ body, desktop, args, win }) {
       return;
     }
 
-    /* 2. Reddit's verdict is mostly about the address, so try another relay —
-       three of them, then stop. Cycling thirteen relays with probing between
-       each would take minutes. */
+    /* 2. The verdict is mostly about the address, so try another relay — three
+       of them, then stop. Cycling thirteen relays with probing between each
+       would take minutes. */
     const MAX_RELAY_TRIES = 3;
     const tried = tab.blockedRelays || (tab.blockedRelays = []);
     if (!tried.includes(wispUrl)) tried.push(wispUrl);
@@ -710,7 +666,7 @@ export function mount({ body, desktop, args, win }) {
       desktop.wispState = { connected: true, url: nextRelay };
       statusRight.textContent = `relay ${hostOf(nextRelay)}`;
       statusText.textContent = `blocked — moving to ${hostOf(nextRelay)}…`;
-      desktop.toasts.warn("Reddit blocked that relay", `Its address is on Reddit's block list — trying ${hostOf(nextRelay)}.`);
+      desktop.toasts.warn("The site blocked that relay", `Its address is refusing proxy traffic — trying ${hostOf(nextRelay)}.`);
       const target = tab.url;
       setTimeout(() => {
         if (target) navigate(target, tab);
@@ -719,11 +675,11 @@ export function mount({ body, desktop, args, win }) {
     }
 
     /* 3. Out of moves: say so plainly and leave the operator in control. */
-    statusText.textContent = "reddit blocked";
+    statusText.textContent = "blocked by the site";
     statusDot.style.color = "var(--danger)";
     showNotice(
-      "Reddit is blocking every relay we tried",
-      "Reddit refuses requests from these relays' addresses and from libcurl's TLS fingerprint. Another relay, or signing in with an account, is the only way through — this browser cannot change the network path.",
+      "This site is blocking the relays we tried",
+      "It refuses these relays' addresses and libcurl's TLS fingerprint. Another relay is the only way through — the browser cannot change its network path.",
       [
         { label: "Relay settings", onClick: () => toggleWispPanel() },
         { label: "Retry", onClick: () => { tab.blockedRelays = []; tab.transportSwitched = false; if (tab.url) navigate(tab.url, tab); } },
@@ -745,13 +701,13 @@ export function mount({ body, desktop, args, win }) {
 
     const why = describeTrace(trace);
 
-    /* Already chasing Reddit across relays and this one failed too: stop and
-       hand the choice back instead of probing the whole preset list. */
-    if (isRedditHost(hostOf(tab.url || "")) && (tab.blockedRelays?.length || 0) >= 2) {
-      statusText.textContent = "reddit unreachable";
+    /* Already chasing a blocked site across relays and this one failed too:
+       stop and hand the choice back instead of probing the whole preset list. */
+    if ((tab.blockedRelays?.length || 0) >= 2) {
+      statusText.textContent = "site unreachable";
       statusDot.style.color = "var(--danger)";
       showNotice(
-        "Reddit is not answering through these relays",
+        "The site is not answering through these relays",
         "Every relay tried so far was refused or unreachable. Pick another relay by hand, or retry once the network settles.",
         [
           { label: "Relay settings", onClick: () => toggleWispPanel() },
@@ -760,33 +716,18 @@ export function mount({ body, desktop, args, win }) {
       );
       return true;
     }
-    const fallback = isRedditHost(hostOf(tab.url || "")) ? null : siteFallback(tab.url);
-    /* Reddit keeps its own address — old.reddit.com is the one it watches
-       hardest. Everything else keeps its lightweight twin. */
-    const useFallback = Boolean(fallback) && !tab.usedFallback;
+
     const other = transportId === "curl" ? "epoxy" : "curl";
     const nextRelay = WISP_PRESETS.map((preset) => preset.url).find((url) => url !== wispUrl);
-    const plan = useFallback
-      ? `opening ${fallback.label} instead`
-      : !tab.transportSwitched
-        ? `retrying on the ${TRANSPORTS[other].label} transport`
-        : nextRelay && !tab.rotated
-          ? `rotating to ${hostOf(nextRelay)}`
-          : "pick another relay from the toolbar";
+    const plan = !tab.transportSwitched
+      ? `retrying on the ${TRANSPORTS[other].label} transport`
+      : nextRelay && !tab.rotated
+        ? `rotating to ${hostOf(nextRelay)}`
+        : "pick another relay from the toolbar";
 
     statusText.textContent = `proxy error: ${why}`;
     statusDot.style.color = "var(--danger)";
     desktop.toasts.error("That page did not load", `${why} — ${plan}.`);
-
-    /* Known-hard site? Retry once on its lightweight equivalent. */
-    if (useFallback) {
-      tab.usedFallback = true;
-      statusText.textContent = `retrying on ${fallback.label}…`;
-      setTimeout(() => {
-        if (tab.url) navigate(fallback.url, tab);
-      }, 700);
-      return true;
-    }
 
     /* Otherwise retry once on the other transport: HTTP/2 resets are an epoxy
        problem, TLS oddities are a curl one. */
@@ -821,16 +762,6 @@ export function mount({ body, desktop, args, win }) {
     if (!tab) tab = newTab();
     let url = normalizeTarget(target, searchEngine);
     if (!url) return;
-
-    /* Reddit's new shell is an SPA that reloads itself out of the rewrite, so
-       reddit hosts go to the classic site unless the site panel says otherwise. */
-    const classic = siteFallback(url);
-    if (classic && sitePref(new URL(classic.url).hostname).classic && /(^|\.)reddit\.com$/i.test(new URL(url).hostname)) {
-      url = classic.url;
-      tab.classicSwitch = true;
-    } else {
-      tab.classicSwitch = false;
-    }
 
     const isProxy = /^https?:/i.test(url);
 
@@ -939,9 +870,9 @@ export function mount({ body, desktop, args, win }) {
           if (blockedPage(tab)) {
             handleBlockedPage(tab);
           } else {
-            statusText.textContent = tab.classicSwitch ? "loaded · classic Reddit" : "loaded";
+            statusText.textContent = "loaded";
             statusDot.style.color = "var(--ok)";
-            if (isRedditHost(hostOf(tab.url || ""))) dismissNotice();
+            dismissNotice();
           }
         }
         /* Slow pages draw their block notice after load; look again. */
@@ -1229,7 +1160,6 @@ export function mount({ body, desktop, args, win }) {
 
     const content = h("div", { class: "stack", style: { gap: "10px" } });
     const counter = h("div", { class: "hint" }, "checking…");
-    const classicRow = h("div");
 
     const toggleRow = (label, description, value, onChange) => {
       const state = h("span", { class: `chip${value ? " accent" : ""}` }, value ? "on" : "off");
@@ -1254,26 +1184,6 @@ export function mount({ body, desktop, args, win }) {
 
     const prefs = sitePref(host);
     const key = siteKey(host);
-
-    const renderClassic = () => {
-      if (key !== "reddit.com") {
-        classicRow.replaceChildren();
-        return;
-      }
-      const current = sitePref(host).classic;
-      classicRow.replaceChildren(
-        toggleRow(
-          "Classic interface",
-          "Off: reddit.com as Reddit serves it. On: old.reddit.com — plainer HTML, but Reddit blocks it harder.",
-          current,
-          (next) => {
-            setSitePref(host, { classic: next });
-            desktop.toasts.info(next ? "Classic Reddit on" : "Classic Reddit off", next ? "reddit.com now opens old.reddit.com." : "reddit.com will try the new interface.");
-            if (next) navigate("https://old.reddit.com/");
-          },
-        ),
-      );
-    };
 
     const refresh = async () => {
       try {
@@ -1315,7 +1225,6 @@ export function mount({ body, desktop, args, win }) {
           await refresh();
         },
       ),
-      classicRow,
       counter,
       h("div", { class: "row", style: { gap: "8px" } }, clearBtn),
     );
@@ -1332,7 +1241,6 @@ export function mount({ body, desktop, args, win }) {
       content,
     );
     body.append(sitePanel);
-    renderClassic();
     refresh();
     /* The worker writes the jar a beat after the page runs. */
     setTimeout(refresh, 700);

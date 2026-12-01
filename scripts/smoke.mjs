@@ -691,15 +691,6 @@ await checkAsync("the vendored curl transport normalises header shapes", async (
   if (bundle.size < 500_000) throw new Error(`vendored transport looks wrong (${bundle.size} bytes)`);
 });
 
-await checkAsync("reddit falls back to the classic site", async () => {
-  const { siteFallback } = await import("../src/apps/browser.js");
-  const mapped = siteFallback("https://www.reddit.com/r/webdev/");
-  if (!mapped) throw new Error("reddit was not remapped");
-  if (mapped.url !== "https://old.reddit.com/r/webdev/") throw new Error(mapped.url);
-  if (siteFallback("https://old.reddit.com/r/webdev/")) throw new Error("old reddit should pass through");
-  if (siteFallback("https://github.com/")) throw new Error("unrelated hosts must not be remapped");
-});
-
 await checkAsync("intercepted downloads are saved into the filesystem", async () => {
   const source = readFileSync("src/apps/browser.js", "utf8");
   if (!/interceptDownloads: true/.test(source)) throw new Error("downloads are not intercepted");
@@ -734,8 +725,8 @@ await checkAsync("cookie jar groups, matches and clears per host", async () => {
   const cookie = (domain, name) => ({ domain, path: "/", name, value: "v" + name, sameSite: "lax", expires: new Date(now + 864e5).toString() });
 
   await jar.writeJar({
-    ".reddit.com/@session": cookie(".reddit.com", "session"),
-    ".reddit.com/@token": cookie(".reddit.com", "token"),
+    ".example.org/@session": cookie(".example.org", "session"),
+    ".example.org/@token": cookie(".example.org", "token"),
     ".example.com/@a": cookie(".example.com", "a"),
   });
 
@@ -743,13 +734,13 @@ await checkAsync("cookie jar groups, matches and clears per host", async () => {
   if (Object.keys(loaded).length !== 3) throw new Error(`jar has ${Object.keys(loaded).length} entries`);
 
   const sites = jar.sites(loaded);
-  if (!sites.find((entry) => entry.host === "reddit.com" && entry.count === 2)) throw new Error("sites() lost reddit");
+  if (!sites.find((entry) => entry.host === "example.org" && entry.count === 2)) throw new Error("sites() lost example.org");
 
-  if (!jar.matchesHost(cookie(".reddit.com", "x"), "www.reddit.com")) throw new Error("parent-domain match failed");
-  if (jar.matchesHost(cookie(".reddit.com", "x"), "example.com")) throw new Error("unrelated host matched");
-  if ((await jar.countForHost("www.reddit.com")) !== 2) throw new Error("countForHost wrong");
+  if (!jar.matchesHost(cookie(".example.org", "x"), "www.example.org")) throw new Error("parent-domain match failed");
+  if (jar.matchesHost(cookie(".example.org", "x"), "example.com")) throw new Error("unrelated host matched");
+  if ((await jar.countForHost("www.example.org")) !== 2) throw new Error("countForHost wrong");
 
-  const removed = await jar.clearHost("reddit.com");
+  const removed = await jar.clearHost("example.org");
   if (removed !== 2) throw new Error(`clearHost removed ${removed}`);
   const after = await jar.readJar();
   if (Object.keys(after).length !== 1) throw new Error("clearHost removed the wrong cookies");
@@ -766,45 +757,61 @@ await checkAsync("relay presets stay ordered and unique", async () => {
   if (urls[0] !== "wss://mages.io/wisp/") throw new Error(`unexpected head relay: ${urls[0]}`);
 });
 
-await checkAsync("site preferences drive cookies and classic Reddit", async () => {
-  const { siteKey, sitePref, setSitePref, siteFallback } = await import("../src/apps/browser.js");
-  if (siteKey("www.reddit.com") !== "reddit.com" || siteKey("old.reddit.com") !== "reddit.com")
-    throw new Error("reddit hosts do not share a policy");
+await checkAsync("site preferences drive the cookie policy", async () => {
+  const { siteKey, sitePref, setSitePref } = await import("../src/apps/browser.js");
   if (siteKey("www.example.com") !== "example.com") throw new Error("www is not stripped");
+  if (siteKey("A.EXAMPLE.COM") !== "a.example.com") throw new Error("site keys are not lowercased");
 
   const defaults = sitePref("www.example.com");
   if (!defaults.cookies) throw new Error("cookies default to on");
-  if (defaults.classic) throw new Error("classic Reddit must be opt-in — the main site is tried first");
 
   setSitePref("www.example.com", { cookies: false });
   if (sitePref("example.com").cookies !== false) throw new Error("preference did not stick");
   setSitePref("www.example.com", { cookies: true });
   if (sitePref("example.com").cookies !== true) throw new Error("preference did not reset");
 
-  const mapped = siteFallback("https://www.reddit.com/r/webdev/");
-  if (!mapped || mapped.url !== "https://old.reddit.com/r/webdev/") throw new Error("no classic mapping");
-
-  const { looksBlocked, isRedditHost } = await import("../src/apps/browser.js");
-  const blockPage = `whoa there, pardner!
-
-Your request has been blocked due to a network policy.
+  const { looksBlocked } = await import("../src/apps/browser.js");
+  const blockPage = `Your request has been blocked due to a network policy.
 Try logging in or creating an account here to get back to browsing.`;
   if (!looksBlocked(blockPage)) throw new Error("block page not recognised");
   const securityBlock = `You've been blocked by network security.
-
-To continue, log in to your Reddit account or use your developer token`;
+To continue, log in to your account or use your developer token`;
   if (!looksBlocked(securityBlock)) throw new Error("network-security block page not recognised");
   if (looksBlocked("Welcome to the front page of the internet")) throw new Error("false positive on a normal page");
 
-  if (!isRedditHost("old.reddit.com") || isRedditHost("notreddit.com")) throw new Error("reddit host test wrong");
-
-  /* Reddit goes through Reddit: no reader/redlib detours anywhere in the app. */
-  for (const file of ["src/apps/browser.js", "src/apps/settings.js"]) {
-    const text = readFileSync(file, "utf8");
-    for (const word of ["redlib", "safereddit", "opnxng", "artemislena", "libreddit"]) {
-      if (text.toLowerCase().includes(word)) throw new Error(`${word} is still referenced in ${file}`);
+  /* No per-site detours, no mirror front-ends: the browser goes where you point it. */
+  for (const file of ["src/apps/browser.js", "src/apps/settings.js", "README.md"]) {
+    const text = readFileSync(file, "utf8").toLowerCase();
+    for (const word of ["reddit", "redlib", "safereddit", "opnxng", "artemislena", "libreddit"]) {
+      if (text.includes(word)) throw new Error(`${word} is still mentioned in ${file}`);
     }
   }
+});
+
+await checkAsync("the window session is captured and sanitised", async () => {
+  const { Desktop } = await import("../src/shell/desktop.js");
+  const { WINDOW_SESSION_KEY } = await import("../src/core/store.js");
+  if (WINDOW_SESSION_KEY !== "veltrion.session.v1") throw new Error("session key changed");
+
+  const fake = Object.create(Desktop.prototype);
+  fake.wm = {
+    list: () => [
+      { key: "paint", geometry: { x: 120, y: 90, width: 720, height: 480 }, minimized: false, sessionArgs: { path: "/Pictures" } },
+      { key: "files", geometry: { x: 0, y: 0, width: 400, height: 300 }, minimized: true, sessionArgs: {} },
+      { key: "uninstalled-app", geometry: {}, minimized: false },
+    ],
+  };
+  fake.resolveApp = (id) => (id === "uninstalled-app" ? null : { id });
+
+  const snap = fake.sessionSnapshot();
+  if (snap.windows.length !== 2) throw new Error(`snapshot kept ${snap.windows.length} windows`);
+  if (snap.windows[0].geometry.width !== 720) throw new Error("geometry lost");
+  if (!snap.windows[1].minimized) throw new Error("minimised state lost");
+  if (snap.windows[0].args.path !== "/Pictures") throw new Error("launch args lost");
+
+  const safe = fake.sessionSafeArgs({ path: "/home/nova", width: 700, nested: { a: 1 }, fn: () => {} });
+  if (safe.path !== "/home/nova" || safe.width !== 700) throw new Error("dropped a usable argument");
+  if ("nested" in safe || "fn" in safe) throw new Error("kept an argument that cannot be serialised");
 });
 
 /* ----------------------------------------------------------------- report --- */

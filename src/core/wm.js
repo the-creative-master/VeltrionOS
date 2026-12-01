@@ -33,6 +33,8 @@ export function createWindowManager(layer, taskbarLayer) {
       glyph: win.glyph,
       color: win.color,
       minimized: win.minimized,
+      maximized: win.maximized,
+      geometry: { ...win.geometry },
       desk: win.desk,
       offDesk: win.desk !== desks.active,
       active: win.id === activeId,
@@ -185,6 +187,7 @@ export function createWindowManager(layer, taskbarLayer) {
     el.style.width = `${Math.round(geo.width)}px`;
     el.style.height = `${Math.round(geo.height)}px`;
     win.geometry = { ...geo };
+    win.onGeometry?.(win.geometry);
   }
 
   function maximize(id) {
@@ -256,16 +259,26 @@ export function createWindowManager(layer, taskbarLayer) {
       minWidth = 360,
       minHeight = 260,
       resizable = true,
+      geometry: saved = null,
+      minimized: startMinimized = false,
       onClose,
     } = options;
 
     const view = bounds();
     const compact = isCompact();
-    const w = compact ? view.width : Math.min(width, view.width - 40);
-    const hgt = compact ? view.height : Math.min(height, view.height - 24);
+    const w = compact ? view.width : Math.min(saved?.width || width, view.width - 40);
+    const hgt = compact ? view.height : Math.min(saved?.height || height, view.height - 24);
     const offset = compact ? 0 : (cascade++ % 6) * 26;
-    const x = compact ? 0 : Math.max(16, Math.round((view.width - w) / 2) + offset - 60);
-    const y = compact ? 0 : Math.max(12, Math.round((view.height - hgt) / 2) + offset - 60);
+    const x = compact
+      ? 0
+      : saved
+        ? Math.max(8, Math.min(Math.round(saved.x), Math.max(0, view.width - 160)))
+        : Math.max(16, Math.round((view.width - w) / 2) + offset - 60);
+    const y = compact
+      ? 0
+      : saved
+        ? Math.max(8, Math.min(Math.round(saved.y), Math.max(0, view.height - 120)))
+        : Math.max(12, Math.round((view.height - hgt) / 2) + offset - 60);
 
     const instanceId = `${key}::${Date.now().toString(36)}`;
 
@@ -320,6 +333,7 @@ export function createWindowManager(layer, taskbarLayer) {
       resizable,
       minimized: false,
       desk: desks.active,
+      onGeometry: null,
       maximized: compact,
       compact,
       cleanup: null,
@@ -332,6 +346,7 @@ export function createWindowManager(layer, taskbarLayer) {
       focus: () => focus(instanceId),
       minimize: () => minimize(instanceId),
       maximize: () => maximize(instanceId),
+      setGeometry: (rect) => applyGeometry(win, rect),
       onClose,
     };
 
@@ -504,6 +519,9 @@ export function createWindowManager(layer, taskbarLayer) {
     requestAnimationFrame(() => el.classList.add("is-open"));
     focus(instanceId);
     broadcast();
+
+    /* Restored in the background: focus() has already had its say. */
+    if (startMinimized) minimize(instanceId);
 
     return win;
   }

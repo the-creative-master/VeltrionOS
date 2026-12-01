@@ -27,6 +27,8 @@ export const DEFAULT_SETTINGS = {
   showSeconds: false,
   use24h: true,
   dockAutoHide: false,
+  /* Reopen the windows that were on screen last time the desktop loaded. */
+  restoreSession: true,
   wispUrl: "wss://mages.io/wisp/",
   wispFallbacks: [
     "wss://mages.io/wisp/",
@@ -50,6 +52,9 @@ export const DEFAULT_SETTINGS = {
 /* ------------------------------------------------------------------ tiny
    event bus shared by the whole shell
    ------------------------------------------------------------------ */
+/** Open windows, kept between loads so the desktop comes back as it was. */
+export const WINDOW_SESSION_KEY = "veltrion.session.v1";
+
 const listeners = new Map();
 
 export function on(event, handler) {

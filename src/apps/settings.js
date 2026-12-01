@@ -3,7 +3,7 @@
  */
 import { h, clear, formatBytes } from "../core/dom.js";
 import { icon } from "../core/icons.js";
-import { getSettings, saveSettings, getAccount, saveAccount, idbAll, idbClear, resetSettings, writeBeacon } from "../core/store.js";
+import { getSettings, saveSettings, getAccount, saveAccount, idbAll, idbClear, resetSettings, writeBeacon, WINDOW_SESSION_KEY } from "../core/store.js";
 import { changePassword, regenerateRecoveryKey, verifyPassword, AVATAR_GLYPHS } from "../core/accounts.js";
 import { THEMES, WALLPAPERS, previewWallpaper } from "../theme/themes.js";
 import * as fs from "../core/fs.js";
@@ -144,6 +144,35 @@ export function mount({ body, desktop, args }) {
         h("div", { class: "card-head" }, h("h4", {}, "Clock")),
         toggleRow("24-hour time", "Switch the shelf clock and lock screen.", settings.use24h, (value) => saveSettings({ use24h: value })),
         toggleRow("Show seconds", "Adds seconds to the shelf clock.", settings.showSeconds, (value) => saveSettings({ showSeconds: value })),
+      ),
+      h(
+        "div",
+        { class: "card" },
+        h(
+          "div",
+          { class: "card-head" },
+          h("div", {}, h("h4", {}, "Session"), h("p", {}, "What comes back when the desktop loads again.")),
+        ),
+        toggleRow(
+          "Restore windows on startup",
+          "Reopens the windows you had open, in the same place and size, minimised ones still minimised.",
+          settings.restoreSession !== false,
+          (value) => saveSettings({ restoreSession: value }),
+        ),
+        h(
+          "button",
+          {
+            class: "btn small",
+            type: "button",
+            style: { marginTop: "10px" },
+            onclick: () => {
+              localStorage.removeItem(WINDOW_SESSION_KEY);
+              status.textContent = "Saved window session forgotten.";
+            },
+          },
+          icon("trash"),
+          "Forget this session",
+        ),
       ),
     );
   }

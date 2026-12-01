@@ -150,6 +150,15 @@ flashes it first.
 
 ![Two snapped windows](docs/snap.png)
 
+**Session.** The windows on screen are written to `veltrion.session.v1` a moment
+after anything changes — opening, closing, moving, resizing, minimising — and
+reopened on the next load with the same geometry, the same minimise state and
+the app's launch arguments (Files comes back at the folder it was showing). It
+survives a reload, a lock and a crash; Settings → System → Session turns it off
+or forgets the saved layout.
+
+![Session restored after a reload](docs/session.png)
+
 **Proxy transports.** Scramjet only rewrites URLs — the TLS client that actually
 opens the connection is a bare-mux transport, and it decides whether a site
 loads. Epoxy is a Rust HTTP/2 client: fast, but big sites (YouTube, Cloudflare)
@@ -186,32 +195,21 @@ its in-memory copy. Settings → Browser has a global “Remember cookies” swi
 
 ![Per-site cookie panel](docs/site-panel.png)
 
-**Reddit.** Reddit traffic goes to Reddit — there is no reader/mirror detour in
-this browser. `www.reddit.com` is tried exactly as Reddit serves it; classic
-`old.reddit.com` is opt-in only (site panel → “Classic interface”), because
-Reddit treats that address as the bot-friendly one and blocks it harder.
+**Blocked pages.** Big sites answer proxy traffic with a *“blocked by network
+security”* page. Both common wordings are recognised, on load and again at 0.5 s
+and 1.6 s (some pages draw the notice late), and answered with the only two
+things this browser actually controls:
 
-Reddit also refuses datacenter addresses outright, in two shapes — *“whoa there,
-pardner! Your request has been blocked due to a network policy”* and *“You've
-been blocked by network security”*. Both are recognised by their wording, on
-load and again at 0.5 s and 1.6 s (some Reddit pages draw the notice late), and
-answered with the only two things this browser actually controls:
-
-1. the **TLS fingerprint** — libcurl's reads as a script to Reddit's edge, the
+1. the **TLS fingerprint** — libcurl's reads as a script to a bot filter, the
    browser's does not, so a block is first retried on the browser-native
    transport (epoxy);
-2. the **address** — a relay's IP is what Reddit is really judging, so the page
-   is then retried on the next relay from the preset list, each new one only
-   once.
+2. the **address** — the relay's IP is usually the real reason, so the page is
+   then retried on the next relay from the preset list, up to three.
 
 Recovery is throttled to one action per tab every three seconds so a dead relay
-cannot turn it into a loop. When every listed relay has been refused, the
-browser stops retrying, keeps the block page visible and explains the situation
-in a banner with “Relay settings” and “Retry” buttons.
-
-Reddit is still the known hard case: its `shreddit` shell is a JavaScript +
-WebSocket app that reloads itself out of the rewrite, and its blocking is
-address-based, which no amount of rewriting can change.
+cannot turn it into a loop. When the relays run out, the browser stops, keeps
+the block page visible and explains the situation in a banner with “Relay
+settings” and “Retry” buttons.
 
 **Calendar and notifications.** The clock on the shelf is its own target: it
 opens a month calendar with today marked plus a notification centre. Toasts fade
