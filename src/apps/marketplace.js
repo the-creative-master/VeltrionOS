@@ -6,6 +6,7 @@ import { h, clear, formatBytes, relativeTime } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { LANGUAGES } from "./runtimes/index.js";
 import { CURATED, analyzeEntry, detectEntry, downloadRepo, parseRepoInput, searchRepos } from "./marketplace/github.js";
+import { bundleApp } from "./marketplace/bundle.js";
 import { installApp, listApps, readAppFiles, uninstallApp } from "./marketplace/install.js";
 import { showMenu } from "../shell/menu.js";
 
@@ -216,7 +217,57 @@ export function mount({ body, desktop, args }) {
                 { class: "hint" },
                 "Imported code runs locally. Only install repositories you trust — a web app shares this page's origin.",
               ),
-              h("div", { class: "row", style: { gap: "8px" } }, installBtn),
+              h(
+                "div",
+                { class: "row", style: { gap: "8px" } },
+                installBtn,
+                h(
+                  "button",
+                  {
+                    class: "btn",
+                    type: "button",
+                    title: "Inline every reachable file into one index.html",
+                    onclick: async (event) => {
+                      const button = event.currentTarget;
+                      button.disabled = true;
+                      button.textContent = "Flattening…";
+                      try {
+                        const { record, result } = await installSingleFile({
+                          name: nameInput.value.trim() || meta.repo,
+                          files,
+                          entry: entrySelect.value || detected.entry,
+                          description: meta.description || `Imported from ${meta.fullName}`,
+                          color: languageColor("html"),
+                          icon: languageIcon("html"),
+                          source: {
+                            type: "github",
+                            owner: meta.owner,
+                            repo: meta.repo,
+                            branch: meta.branch,
+                            subpath: meta.subpath,
+                            url: meta.htmlUrl,
+                            stars: meta.stars,
+                          },
+                        });
+                        desktop.toasts.success(
+                          "Installed as one file",
+                          `${result.inlined} files → ${formatBytes(result.bytes)}${result.missing.length ? ` · ${result.missing.length} missing` : ""}`,
+                          { actions: [{ label: "Open", onClick: () => desktop.openApp(record.id) }] },
+                        );
+                        tab = "installed";
+                        [...tabBar.children].forEach((child) => child.classList.toggle("active", child.dataset.tab === tab));
+                        render();
+                      } catch (error) {
+                        desktop.toasts.error("Could not flatten", error.message);
+                        button.disabled = false;
+                        button.textContent = "Install as one file";
+                      }
+                    },
+                  },
+                  icon("bundle"),
+                  "Install as one file",
+                ),
+              ),
             ),
           ),
         );
@@ -423,6 +474,29 @@ export function mount({ body, desktop, args }) {
     );
   }
 
+  /**
+   * Flatten an installed app (or a freshly downloaded tree) into one
+   * self-contained index.html and register it as its own app.
+   */
+  async function installSingleFile({ name, files, entry, description, color, icon, source }) {
+    const result = await bundleApp(files, entry);
+    const singleName = `${name} — single file`;
+    const record = await installApp({
+      desktop,
+      name: singleName,
+      language: "html",
+      files: { "index.html": result.html },
+      entry: "index.html",
+      baseDir: "",
+      warnings: result.missing.length ? [`${result.missing.length} file(s) were missing while flattening: ${result.missing.slice(0, 3).join(", ")}`] : [],
+      description: `${description || name} · flattened from ${result.inlined} files`,
+      color,
+      icon,
+      source,
+    });
+    return { record, result };
+  }
+
   /* ----------------------------------------------------------- installed --- */
   function renderInstalled() {
     const host = h("div", {});
@@ -485,6 +559,33 @@ export function mount({ body, desktop, args }) {
             const files = await readAppFiles(app.id);
             const entry = files[app.entry] ?? Object.values(files)[0] ?? "";
             desktop.openApp("editor", { path: `/apps/${app.id}/${app.entry}`, content: entry });
+          },
+        },
+        {
+          label: "Flatten to one file",
+          icon: "bundle",
+          onClick: async () => {
+            const files = await readAppFiles(app.id);
+            desktop.toasts.info("Flattening…", app.name);
+            try {
+              const { record, result } = await installSingleFile({
+                name: app.name.replace(/ — single file$/, ""),
+                files,
+                entry: app.entry,
+                description: app.description,
+                color: app.color,
+                icon: app.icon,
+                source: app.source,
+              });
+              desktop.toasts.success(
+                "Installed as one file",
+                `${result.inlined} files → ${formatBytes(result.bytes)}${result.missing.length ? ` · ${result.missing.length} missing` : ""}`,
+                { actions: [{ label: "Open", onClick: () => desktop.openApp(record.id) }] },
+              );
+              render();
+            } catch (error) {
+              desktop.toasts.error("Could not flatten", error.message);
+            }
           },
         },
         { label: "Details", icon: "info", onClick: () => desktop.toasts.info(app.name, app.source?.url || `Installed ${relativeTime(app.installedAt)}`) },

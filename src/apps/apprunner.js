@@ -8,6 +8,7 @@ import { icon } from "../core/icons.js";
 import { createFrame } from "./runtimes/html.js";
 import { runSource } from "./runtimes/index.js";
 import { readAppFiles, walkAppFiles } from "./marketplace/install.js";
+import { bundleApp } from "./marketplace/bundle.js";
 import * as fs from "../core/fs.js";
 import { getAccount } from "../core/store.js";
 
@@ -146,6 +147,16 @@ export async function mount({ body, app, desktop, win }) {
       {
         class: "icon-btn",
         type: "button",
+        title: "Flatten the whole app into one index.html",
+        onclick: () => flatten(),
+      },
+      icon("bundle"),
+    ),
+    h(
+      "button",
+      {
+        class: "icon-btn",
+        type: "button",
         title: "Open files",
         onclick: () => desktop.openApp("files", { path: `/apps/${record.id}` }),
       },
@@ -207,6 +218,44 @@ export async function mount({ body, app, desktop, win }) {
     status.firstChild.textContent = result.ok ? "finished" : "exited with errors";
     runBtn.disabled = false;
     stopBtn.style.display = "";
+  }
+
+  /**
+   * Compress every reachable file into one self-contained index.html and open
+   * it in the editor, so a repo that needs a build step still ships as a file.
+   */
+  async function flatten() {
+    status.firstChild.textContent = "flattening…";
+    try {
+      const files = await readAppFiles(record.id);
+      const result = await bundleApp(files, record.entry);
+      const username = getAccount()?.username || "user";
+      const folder = `/home/${username}/Projects`;
+      const slug = record.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app";
+      const path = `${folder}/${slug}-single.html`;
+      await fs.mkdir(folder);
+      await fs.writeFile(path, result.html, { mime: "text/html" });
+      const kb = Math.max(1, Math.round(result.bytes / 1024));
+      status.firstChild.textContent = `single file · ${result.inlined} files · ${kb} kB`;
+      /* Opening a multi-megabyte document in the editor would stall the UI, so
+         big bundles land in Files and small ones open for reading. */
+      const editable = result.bytes < 1.5 * 1024 * 1024;
+      if (editable) desktop.openApp("editor", { path, content: result.html });
+      desktop.toasts.success(
+        "One file, no dependencies",
+        `${result.inlined} files inlined · ${kb} kB${result.missing.length ? ` · ${result.missing.length} missing` : ""}`,
+        {
+          actions: [
+            editable
+              ? { label: "Open", onClick: () => desktop.openApp("editor", { path, content: result.html }) }
+              : { label: "Show file", onClick: () => desktop.openApp("files", { path }) },
+          ],
+        },
+      );
+    } catch (error) {
+      status.firstChild.textContent = "bundle failed";
+      desktop.toasts.error("Could not flatten", error.message);
+    }
   }
 
   /** Resolve once a service worker can answer /appfs/ requests for us. */

@@ -505,6 +505,38 @@ await checkAsync("recovery key verification", async () => {
   if (accounts.normalizeRecoveryKey("nonsense")) throw new Error("garbage accepted");
 });
 
+await checkAsync("single-file bundler inlines a module graph", async () => {
+  const { bundleApp } = await import("../src/apps/marketplace/bundle.js");
+  const files = {
+    "index.html": '<link rel="stylesheet" href="./s.css"><script type="module" src="./a.js"></script><img id="i" src="./i.png">',
+    "s.css": "@import './t.css'; body{background:url(./i.png)}",
+    "t.css": "h1{color:red}",
+    "a.js": 'import "./s.css";\nimport { x } from "./b.js";\nconst lazy = () => import("./c.js");\nconsole.log(x, lazy);',
+    "b.js": "export const x = 1;",
+    "c.js": "export default 2;",
+    "i.png": new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" }),
+  };
+  const result = await bundleApp(files, "index.html");
+  if (result.missing.length) throw new Error(`missing: ${result.missing.join(",")}`);
+  if (result.externals.length) throw new Error(`unexpected externals: ${result.externals.join(",")}`);
+  if (/<link[^>]+href="\.\/|src="\.\//.test(result.html)) throw new Error("relative reference survived");
+  if (!result.html.includes("data:text/javascript")) throw new Error("no module data URL");
+  if (!result.html.includes("data:image/png;base64")) throw new Error("image not inlined");
+  if (!result.html.includes("h1{color:red}")) throw new Error("nested @import lost");
+  if (!result.html.includes("import(\"data:text/javascript")) throw new Error("dynamic import not rewritten");
+});
+
+await checkAsync("single-file bundler leaves bare packages alone", async () => {
+  const { bundleApp } = await import("../src/apps/marketplace/bundle.js");
+  const files = {
+    "index.html": '<script type="module" src="./a.js"></script>',
+    "a.js": 'import y from "some-npm-package";\nconsole.log(y);',
+  };
+  const result = await bundleApp(files, "index.html");
+  if (!result.externals.includes("some-npm-package")) throw new Error("external package not reported");
+  if (!result.html.includes('"some-npm-package"')) throw new Error("bare import was mangled");
+});
+
 /* ----------------------------------------------------------------- report --- */
 console.log("");
 for (const [status, name] of results) {

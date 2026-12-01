@@ -48,6 +48,29 @@ are rebased onto the app prefix, and if a service worker is unavailable the host
 inlines the app's own CSS/JS/images into one document instead of showing a
 blank frame.
 
+### One file, no dependencies
+
+The Marketplace can also **install as one file**. `src/apps/marketplace/bundle.js`
+walks everything the entry page actually reaches and flattens it into a single
+`index.html`:
+
+- stylesheets inline, including nested `@import` and `url()` assets as data URLs
+- the ES module graph becomes `data:` module URLs, so `import`/`export` and
+  dynamic `import()` still work — with a real scanner, so strings and comments
+  never look like syntax
+- `import "./style.css"` (the Vite idiom that breaks plain browsers) becomes a
+  style injector
+- `new URL("./x", import.meta.url)` and `fetch("./data.json")` are re-pointed at
+  embedded data, and `public/`, `static/` and `assets/` roots are probed for
+  root-relative references
+- bare packages (`three`, `@huggingface/transformers`) cannot exist without
+  `node_modules`, so they are reported instead of shipped broken
+
+Any installed app can be flattened from its ⋯ menu, and the app toolbar's
+package button writes `/home/<user>/Projects/<app>-single.html`. Tested against a
+189 MB repo whose `app.js` begins with `import './style.css'`: 37 files became a
+12 MB `index.html` that boots on its own.
+
 Small screens are first-class: below 900px windows open as full-bleed sheets
 (no drag/resize), app sidebars collapse into scrollable strips, the launch and
 quick-settings panels become full-width sheets, the dock scrolls with a fade
