@@ -47,19 +47,27 @@ platform health checks.
 **GitHub Pages (project site)** — the build learns its mount from `BASE_PATH`, so
 `https://user.github.io/VeltrionOS/` works: the worker registers at `/VeltrionOS/`
 and claims that scope, and every vendored runtime (`scram/`, `appfs/`, `pyodide/`,
-`luau/` …) and the proxy route move with it. `.github/workflows/pages.yml` builds
-and publishes on every push to `main` (switch Pages on once: **Settings → Pages →
-Build and deployment → Source: GitHub Actions**); locally it is the same command:
+`luau/` …) and the proxy route move with it.
+
+`.github/workflows/pages.yml` handles both ways Pages can be served:
+
+| Pages source | What the workflow does |
+| --- | --- |
+| **Deploy from a branch** → `gh-pages` / root | force-pushes the built site to `gh-pages` with `.nojekyll` |
+| **GitHub Actions** | uploads the same `dist/` as the Pages artifact |
+
+Switch the source under **Settings → Pages → Build and deployment** — either one
+works, and `workflow_dispatch` takes a `ref` input so any branch, tag or commit
+can be published without merging it first. Locally it is the same command:
 
 ```bash
 BASE_PATH=/VeltrionOS/ npm run build     # trailing slash, matches the repo name
 ```
 
-A user site (`user.github.io`) or a custom domain keeps the default `/`. Because
-Pages cannot set response headers, the worker is limited to its own folder —
-which is exactly the mount, so nothing else is needed. The proxy browser still
-needs a wisp relay, which is a WebSocket the relay must allow from the page's
-origin; if a relay refuses, the relay panel has twelve alternatives.
+A user site (`user.github.io`) or a custom domain keeps the default `/`. The
+proxy browser still needs a wisp relay, which is a WebSocket the relay must allow
+from the page's origin; if a relay refuses, the relay panel has twelve
+alternatives.
 
 **Docker**
 
