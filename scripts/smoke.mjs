@@ -773,6 +773,18 @@ await checkAsync("site preferences drive cookies and classic Reddit", async () =
 
   const mapped = siteFallback("https://www.reddit.com/r/webdev/");
   if (!mapped || mapped.url !== "https://old.reddit.com/r/webdev/") throw new Error("no classic mapping");
+
+  const { looksBlocked, isRedditHost, readerUrl } = await import("../src/apps/browser.js");
+  const blockPage = `whoa there, pardner!
+
+Your request has been blocked due to a network policy.
+Try logging in or creating an account here to get back to browsing.`;
+  if (!looksBlocked(blockPage)) throw new Error("block page not recognised");
+  if (looksBlocked("Welcome to the front page of the internet")) throw new Error("false positive on a normal page");
+
+  if (!isRedditHost("old.reddit.com") || isRedditHost("notreddit.com")) throw new Error("reddit host test wrong");
+  const read = readerUrl("https://old.reddit.com/r/webdev/?sort=new", 1);
+  if (read !== "https://safereddit.com/r/webdev/?sort=new") throw new Error(`reader mapping wrong: ${read}`);
 });
 
 /* ----------------------------------------------------------------- report --- */

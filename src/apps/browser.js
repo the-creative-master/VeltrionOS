@@ -76,7 +76,7 @@ export function siteKey(host) {
 
 export function sitePref(host) {
   const prefs = loadSitePrefs()[siteKey(host)] || {};
-  return { cookies: prefs.cookies !== false, classic: prefs.classic !== false };
+  return { cookies: prefs.cookies !== false, classic: prefs.classic !== false, reader: prefs.reader !== false };
 }
 
 export function setSitePref(host, patch) {
@@ -93,6 +93,46 @@ async function enforceCookiePolicy() {
   const denied = Object.keys(prefs).filter((key) => prefs[key]?.cookies === false);
   if (!denied.length) return 0;
   return cookies.enforcePolicy((domain) => prefs[siteKey(domain)]?.cookies !== false);
+}
+
+/* Reddit blocks datacenter IPs outright ("whoa there, pardner"), so when a
+   relay is refused the page is re-opened on a public Reddit reader, which does
+   the fetching from its own address. */
+const REDDIT_READERS = [
+  { url: "https://redlib.catsarch.com", label: "redlib.catsarch.com" },
+  { url: "https://safereddit.com", label: "safereddit.com" },
+  { url: "https://redlib.perennialte.ch", label: "redlib.perennialte.ch" },
+  { url: "https://l.opnxng.com", label: "l.opnxng.com" },
+  { url: "https://reddit.artemislena.eu", label: "reddit.artemislena.eu" },
+];
+
+const BLOCK_MARKERS = [
+  "whoa there, pardner",
+  "blocked due to a network policy",
+  "your request has been blocked",
+  "we're sorry, but this request was blocked",
+];
+
+/** Reddit's “whoa there, pardner” block page, recognised by its own wording. */
+export function looksBlocked(text) {
+  const haystack = String(text || "").slice(0, 6000).toLowerCase();
+  if (!haystack) return false;
+  return BLOCK_MARKERS.some((marker) => haystack.includes(marker));
+}
+
+export function isRedditHost(host) {
+  return /(^|\.)reddit\.com$/i.test(String(host || ""));
+}
+
+export function readerUrl(url, index = 0) {
+  const reader = REDDIT_READERS[((index % REDDIT_READERS.length) + REDDIT_READERS.length) % REDDIT_READERS.length];
+  try {
+    const target = new URL(url);
+    const path = `${target.pathname}${target.search}`;
+    return `${reader.url}${path === "/" ? "/" : path}`;
+  } catch {
+    return reader.url;
+  }
 }
 
 const SEARCH = {
@@ -602,6 +642,64 @@ export function mount({ body, desktop, args, win }) {
   }
 
   /** True when the frame is showing Scramjet's error page; reports it once. */
+  function blockedPage(tab) {
+    try {
+      const text = tab.frame?.contentDocument?.body?.innerText;
+      return looksBlocked(text);
+    } catch {
+      return false;
+    }
+  }
+
+  let notice = null;
+
+  function dismissNotice() {
+    notice?.remove();
+    notice = null;
+  }
+
+  function showNotice(title, text, actions = []) {
+    dismissNotice();
+    notice = h(
+      "div",
+      { class: "browser-notice" },
+      icon("info"),
+      h("div", { class: "grow" }, h("b", {}, title), h("div", { class: "hint" }, text)),
+      ...actions.map((action) => h("button", { class: "btn small", type: "button", onclick: action.onClick }, action.label)),
+      h("button", { class: "icon-btn", type: "button", onclick: dismissNotice, "aria-label": "Dismiss" }, icon("close")),
+    );
+    bar.after(notice);
+  }
+
+  /* Reddit answers datacenter IPs with a block page; readers fetch from their
+     own address, so a blocked page is retried there before we give up. */
+  function handleBlockedPage(tab) {
+    const host = hostOf(tab.url || "");
+    if (!isRedditHost(host)) {
+      statusText.textContent = "blocked by the site";
+      statusDot.style.color = "var(--danger)";
+      return;
+    }
+    const tries = tab.readerTries || 0;
+    if (sitePref(host).reader && tries < REDDIT_READERS.length) {
+      tab.readerTries = tries + 1;
+      const reader = REDDIT_READERS[tries % REDDIT_READERS.length];
+      desktop.toasts.warn("Reddit blocked this relay", `Its network policy refused the request — trying ${reader.label}.`);
+      navigate(readerUrl(tab.url, tries), tab, { keepReader: true });
+      return;
+    }
+    statusText.textContent = "reddit blocked";
+    statusDot.style.color = "var(--danger)";
+    showNotice(
+      "Reddit is blocking this connection",
+      `Reddit refuses requests from the relay's address (“network policy”). Readers fetch from their own servers; you can also switch relays, or sign in through a reader.`,
+      [
+        { label: "Try a reader", onClick: () => navigate(readerUrl(tab.url || "https://reddit.com/", 0), tab, { keepReader: true }) },
+        { label: "Relay settings", onClick: () => toggleWispPanel() },
+      ],
+    );
+  }
+
   function checkProxyError(tab) {
     const frame = tab.frame;
     const trace = frame?.contentDocument?.querySelector?.("#errorTrace")?.value;
@@ -610,6 +708,16 @@ export function mount({ body, desktop, args, win }) {
     tab.reportedTrace = trace;
 
     const why = describeTrace(trace);
+    const readerHost = REDDIT_READERS.find((reader) => hostOf(reader.url) === hostOf(tab.url || ""));
+    if (readerHost && sitePref("reddit.com").reader && (tab.readerTries || 0) < REDDIT_READERS.length) {
+      tab.readerTries = (tab.readerTries || 0) + 1;
+      const next = REDDIT_READERS[tab.readerTries % REDDIT_READERS.length];
+      statusText.textContent = `reader ${readerHost.label} failed`;
+      desktop.toasts.warn("Reader unavailable", `Trying ${next.label}.`);
+      navigate(readerUrl(tab.url || "https://reddit.com/", tab.readerTries), tab, { keepReader: true });
+      return true;
+    }
+
     const fallback = siteFallback(tab.url);
     const useFallback = Boolean(fallback) && !tab.usedFallback && sitePref(new URL(fallback.url).hostname).classic;
     const other = transportId === "curl" ? "epoxy" : "curl";
@@ -665,10 +773,11 @@ export function mount({ body, desktop, args, win }) {
   }
 
 
-  async function navigate(target, tab = tabs.find((item) => item.id === activeId)) {
+  async function navigate(target, tab = tabs.find((item) => item.id === activeId), { keepReader = false } = {}) {
     if (!tab) tab = newTab();
     let url = normalizeTarget(target, searchEngine);
     if (!url) return;
+    if (!keepReader) tab.readerTries = 0;
 
     /* Reddit's new shell is an SPA that reloads itself out of the rewrite, so
        reddit hosts go to the classic site unless the site panel says otherwise. */
@@ -782,8 +891,13 @@ export function mount({ body, desktop, args, win }) {
         /* Scramjet draws its own failure page and fills the reason in after its
            scripts run, so check now and once more a beat later. */
         if (!checkProxyError(tab)) {
-          statusText.textContent = tab.classicSwitch ? "loaded · classic Reddit" : "loaded";
-          statusDot.style.color = "var(--ok)";
+          if (blockedPage(tab)) {
+            handleBlockedPage(tab);
+          } else {
+            statusText.textContent = tab.classicSwitch ? "loaded · classic Reddit" : "loaded";
+            statusDot.style.color = "var(--ok)";
+            if (isRedditHost(hostOf(tab.url || ""))) dismissNotice();
+          }
         }
         setTimeout(() => {
           if (tab.frame === frame && checkProxyError(tab)) statusDot.style.color = "var(--danger)";
@@ -1039,6 +1153,10 @@ export function mount({ body, desktop, args, win }) {
   }
 
   /* ------------------------------------------------------------ site panel --- */
+  function tabUrlFor() {
+    return tabs.find((item) => item.id === activeId)?.url || null;
+  }
+
   function activeHost() {
     const tab = tabs.find((item) => item.id === activeId);
     if (!tab?.url) return null;
@@ -1063,6 +1181,7 @@ export function mount({ body, desktop, args, win }) {
     const content = h("div", { class: "stack", style: { gap: "10px" } });
     const counter = h("div", { class: "hint" }, "checking…");
     const classicRow = h("div");
+    const readerRow = h("div");
 
     const toggleRow = (label, description, value, onChange) => {
       const state = h("span", { class: `chip${value ? " accent" : ""}` }, value ? "on" : "off");
@@ -1091,9 +1210,33 @@ export function mount({ body, desktop, args, win }) {
     const renderClassic = () => {
       if (key !== "reddit.com") {
         classicRow.replaceChildren();
+        readerRow.replaceChildren();
         return;
       }
       const current = sitePref(host).classic;
+      const readerOn = sitePref(host).reader;
+      readerRow.replaceChildren(
+        toggleRow(
+          "Reader fallback",
+          "When Reddit refuses the relay's address, reopen the page on a public reader (redlib) that fetches from its own server.",
+          readerOn,
+          (next) => {
+            setSitePref(host, { reader: next });
+            desktop.toasts.info(next ? "Reader fallback on" : "Reader fallback off", next ? "A blocked page will retry on a reader." : "Reddit block pages are shown as they are.");
+          },
+        ),
+        h(
+          "button",
+          {
+            class: "btn small",
+            type: "button",
+            style: { marginTop: "8px" },
+            onclick: () => navigate(readerUrl(tabUrlFor(host) || "https://reddit.com/", 0)),
+          },
+          icon("globe"),
+          "Open this page on a reader",
+        ),
+      );
       classicRow.replaceChildren(
         toggleRow(
           "Classic Reddit",
@@ -1149,6 +1292,7 @@ export function mount({ body, desktop, args, win }) {
         },
       ),
       classicRow,
+      readerRow,
       counter,
       h("div", { class: "row", style: { gap: "8px" } }, clearBtn),
     );

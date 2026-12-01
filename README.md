@@ -188,10 +188,16 @@ its in-memory copy. Settings → Browser has a global “Remember cookies” swi
 
 **Reddit.** `reddit.com` and `www.reddit.com` are routed to `old.reddit.com` by
 default, because the new `shreddit` shell is a JavaScript + WebSocket app that
-reloads itself out of the rewrite while the classic site is plain HTML. The
-mapping lives in the same site panel — switch “Classic Reddit” off if you want
-to try the new interface. If the classic site fails anyway, the URL is retried
-once on the other transport, then on the next relay.
+reloads itself out of the rewrite while the classic site is plain HTML.
+
+Reddit also blocks datacenter addresses outright — the page reads *“whoa
+there, pardner! Your request has been blocked due to a network policy”* — and
+a wisp relay almost always runs on one. The browser recognises that page by its
+wording and re-opens the same path on a public **Reddit reader** (redlib), which
+does the fetching from its own server; five instances are tried in order before
+the browser stops and explains the situation in a banner with “Try a reader”
+and “Relay settings” buttons. The same panel holds the “Reader fallback” switch
+and an “Open this page on a reader” button.
 
 Reddit is the known hard case: its `shreddit` shell is a JavaScript + WebSocket
 app that reloads itself out of the rewrite. A failing `reddit.com` URL is
