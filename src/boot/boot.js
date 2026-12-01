@@ -310,7 +310,7 @@ function buildOverlay(root) {
       { class: "boot-wordmark" },
       h("div", { class: "boot-title", "aria-label": "VELTRION OS" }, ...letters),
       h("div", { class: "boot-sweep" }),
-      h("div", { class: "boot-sub" }, "Neon Kernel 1.0"),
+      h("div", { class: "boot-sub" }, "Beta 0.1 · Neon kernel"),
       h("div", { class: "boot-tag" }, "Bootstrapping your desktop"),
     ),
     log,
