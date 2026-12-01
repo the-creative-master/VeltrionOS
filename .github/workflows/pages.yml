@@ -1,12 +1,24 @@
 name: Deploy to GitHub Pages
 
+# Publishes the built OS two ways, because GitHub Pages can be pointed at either:
+#   1. "Deploy from a branch" → every run force-pushes dist/ to `gh-pages`.
+#   2. "GitHub Actions"       → the same run also uploads the Pages artifact.
+# Change the source in Settings → Pages; whichever one is selected picks the
+# deploy up. Pushing to gh-pages needs nothing but `contents: write`, so it works
+# on repositories whose Pages settings cannot be changed through the API.
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or SHA to deploy
+        type: string
+        default: main
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -18,9 +30,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     outputs:
-      pages: ${{ steps.pages.outputs.enabled }}
+      mode: ${{ steps.pages.outputs.mode }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -30,41 +44,49 @@ jobs:
       # postinstall vendors the proxy engine and the language runtimes into public/
       - run: npm ci
 
-      # The project site is served from /<repo>/, so the worker, every vendored
-      # runtime and the proxy route are built against that mount.
+      # A project site lives at /<repo>/, so the worker, every vendored runtime
+      # and the proxy route are built against that mount.
       - name: Build
         run: npm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
 
-      # Publishing needs Pages to be switched on for the repository. Check first
-      # so a fresh clone still builds (and reports what to click) instead of
-      # failing on an API call that only a repository admin can make.
-      - name: Check Pages
+      - name: Read the Pages source
         id: pages
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh api "repos/${{ github.repository }}/pages" >/dev/null 2>&1; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=GitHub Pages is off::Turn it on once: Settings → Pages → Build and deployment → Source: GitHub Actions. The Pages build above is verified and ready; the next push deploys it."
-          fi
+          mode=$(gh api "repos/${{ github.repository }}/pages" -q .build_type 2>/dev/null || echo none)
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Pages is serving from: $mode"
 
+      # Branch source: the built site lands on `gh-pages`, Jekyll disabled.
+      - name: Publish build to the gh-pages branch
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./dist
+          publish_branch: gh-pages
+          force_orphan: true
+          user_name: veltrion-bot
+          user_email: veltrion-bot@users.noreply.github.com
+          commit_message: "Deploy ${{ github.sha }}"
+
+      # Actions source: the identical build goes out as the Pages artifact.
       - uses: actions/configure-pages@v5
-        if: steps.pages.outputs.enabled == 'true'
+        if: steps.pages.outputs.mode == 'workflow'
         with:
           enablement: true
 
       - uses: actions/upload-pages-artifact@v3
-        if: steps.pages.outputs.enabled == 'true'
+        if: steps.pages.outputs.mode == 'workflow'
         with:
           path: dist
 
   deploy:
     needs: build
-    if: needs.build.outputs.pages == 'true'
+    if: needs.build.outputs.mode == 'workflow'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
