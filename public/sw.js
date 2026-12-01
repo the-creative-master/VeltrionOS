@@ -8,10 +8,14 @@
  *  2. /appfs/<appId>/*  → serves files that live in the Veltrion virtual
  *     filesystem, so imported apps can use relative asset paths normally.
  */
-importScripts("/scram/scramjet.all.js");
+/* The mount: "/" on your own origin, "/VeltrionOS/" under a Pages project
+ * site. Everything below is built from it, and `importScripts` is relative to
+ * this file so the engine loads from the same place. */
+const MOUNT = new URL(self.registration.scope).pathname.replace(/\/?$/, "/");
+const PROXY_PREFIX = `${MOUNT}scram/service/`;
+const APPFS_PREFIX = `${MOUNT}appfs/`;
 
-const PROXY_PREFIX = "/scram/service/";
-const APPFS_PREFIX = "/appfs/";
+importScripts("scram/scramjet.all.js");
 
 /* ------------------------------------------------------------------ setup --- */
 self.addEventListener("install", () => self.skipWaiting());

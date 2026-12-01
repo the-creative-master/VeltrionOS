@@ -13,3 +13,15 @@ export function publicUrl(path) {
   const base = typeof document !== "undefined" ? document.baseURI : `${location.origin}/`;
   return new URL(clean, base).href;
 }
+
+/**
+ * The path the app is mounted at — "/" when it owns the origin, "/VeltrionOS/"
+ * when GitHub Pages serves it from a project subfolder. Values baked in at build
+ * time with `BASE_PATH`, so the same source ships to both.
+ */
+export const BASE = (import.meta.env?.BASE_URL || "/").replace(/\/?$/, "/");
+
+/** An app path ("scram/service/", "appfs/<id>/index.html") under the mount. */
+export function appRoute(path) {
+  return `${BASE}${String(path).replace(/^\/+/, "")}`;
+}

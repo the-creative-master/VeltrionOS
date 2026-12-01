@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { h, sleep } from "../core/dom.js";
 
 const LOG_LINES = [
-  ["veltrion kernel", "1.0.0 · cold boot"],
+  ["veltrion kernel", "beta 0.1 · cold boot"],
   ["secure boot", "signature verified"],
   ["neon compositor", "online"],
   ["quantum vfs", "mounted /"],

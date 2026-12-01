@@ -1,6 +1,6 @@
 # Veltrion OS
 
-A desktop that lives in a browser tab: neon window manager, virtual filesystem,
+**Beta 0.1** — a desktop that lives in a browser tab: neon window manager, virtual filesystem,
 code runtimes for eight languages, a GitHub marketplace and a real proxy browser
 (**Veltriax**) that reaches the internet through a wisp relay.
 
@@ -26,12 +26,11 @@ npm run smoke    # headless jsdom smoke test (setup → desktop → apps → run
 
 ## Deploy
 
-Veltrion needs to **own the root of its origin**, on **HTTPS or localhost**. That
-is not a preference — the service worker registers with scope `/` and answers
-`/appfs/`, `/vfs/` and `/scram/`. A project page like
-`https://user.github.io/VeltrionOS/` is served from a subfolder, so the worker
-cannot claim `/`, its absolute paths resolve one directory too deep, and the OS
-boots into a shell whose apps and proxy silently fail. Use a Node host instead:
+Veltrion is a single-page app plus a service worker, so it needs **HTTPS** (or
+`localhost`) and a path the worker can claim. Two shapes ship.
+
+**A Node server at the root** — the recommended deployment, because the worker
+owns `/` and gets the headers a browser OS wants:
 
 ```bash
 npm ci
@@ -44,6 +43,22 @@ for the runtimes, `Service-Worker-Allowed: /` on `sw.js`, revalidation for HTML
 and JS, immutable caching for hashed `/assets/*`, brotli/gzip, a SPA fallback for
 deep links, `GET`-only handling, path-traversal protection and `/__health` for
 platform health checks.
+
+**GitHub Pages (project site)** — the build learns its mount from `BASE_PATH`, so
+`https://user.github.io/VeltrionOS/` works: the worker registers at `/VeltrionOS/`
+and claims that scope, and every vendored runtime (`scram/`, `appfs/`, `pyodide/`,
+`luau/` …) and the proxy route move with it. `.github/workflows/pages.yml` builds
+and publishes on every push to `main`; locally it is the same command:
+
+```bash
+BASE_PATH=/VeltrionOS/ npm run build     # trailing slash, matches the repo name
+```
+
+A user site (`user.github.io`) or a custom domain keeps the default `/`. Because
+Pages cannot set response headers, the worker is limited to its own folder —
+which is exactly the mount, so nothing else is needed. The proxy browser still
+needs a wisp relay, which is a WebSocket the relay must allow from the page's
+origin; if a relay refuses, the relay panel has twelve alternatives.
 
 **Docker**
 
@@ -60,9 +75,10 @@ start command `npm start`. Health check path: `/__health`.
 (`deploy/Caddyfile`) or nginx (`deploy/nginx.conf`) in front for TLS. Both sample
 configs assume the Node process on `127.0.0.1:8080`.
 
-**Static hosts** — Cloudflare Pages, Netlify and Vercel work *if* the site is at a
-domain or subdomain root (`veltrion.example.com`, not `example.com/veltrion`).
-GitHub Pages only works for a user site (`user.github.io`), never a project page.
+**Static hosts** — Cloudflare Pages, Netlify, Vercel and GitHub Pages all work at
+a root or in a subfolder; set `BASE_PATH` to the mount (`/`, or `/veltrion/`).
+Only the Node server can add the `Service-Worker-Allowed` header, but that is
+only needed when the worker must reach *above* its own folder.
 
 Verify a deployment the way CI would:
 

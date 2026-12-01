@@ -19,6 +19,7 @@ import { playBoot } from "./boot/boot.js";
 import { runSetup } from "./setup/setup.js";
 import { createLockScreen } from "./shell/lock.js";
 import { Desktop } from "./shell/desktop.js";
+import { BASE, appRoute } from "./core/public-url.js";
 
 const host = document.getElementById("app");
 
@@ -32,7 +33,7 @@ async function registerServiceWorker() {
      proxy fix can sit unseen behind a cached worker. */
   const hadController = Boolean(navigator.serviceWorker.controller);
   try {
-    const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
+    const registration = await navigator.serviceWorker.register(appRoute("sw.js"), { scope: BASE, updateViaCache: "none" });
     await navigator.serviceWorker.ready;
     registration.update().catch(() => {});
     if (hadController) {

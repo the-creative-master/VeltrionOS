@@ -213,13 +213,13 @@ async function main() {
 
   const lang = await fsp.readdir(path.join(ROOT, "scram").replace(/\/$/, "")).catch(() => []);
   server.listen(PORT, HOST, () => {
-    console.log(`\n  Veltrion OS is serving ${ROOT}`);
+    console.log(`\n  Veltrion OS Beta 0.1 is serving ${ROOT}`);
     console.log(`  → http://localhost:${PORT}\n`);
     if (!lang.length) {
       console.log("  note: public/scram/ is missing from the build — re-run `npm run build` so the proxy engine is vendored.\n");
     }
     console.log("  Requires https:// (or localhost) in the browser: service workers only run in a secure context.");
-    console.log("  Mount it at a domain root; subfolder hosting breaks the worker scope.\n");
+    console.log("  Serving at the origin root. For a subfolder mount (GitHub Pages), build with BASE_PATH=/<repo>/\n");
   });
 }
 

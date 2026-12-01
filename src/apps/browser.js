@@ -11,8 +11,11 @@ import { getSettings, saveSettings, uid } from "../core/store.js";
 import { formatBytes } from "../core/dom.js";
 import * as fs from "../core/fs.js";
 import * as cookies from "../core/cookies.js";
+import { publicUrl, appRoute } from "../core/public-url.js";
 
-const PROXY_PREFIX = "/scram/service/";
+/* The proxy route lives under the mount, so the worker and the page agree on it
+   whether the app owns the origin or sits in a subfolder. */
+const PROXY_PREFIX = appRoute("scram/service/");
 
 export const WISP_PRESETS = [
   /* Ordered by the community-maintained NLGEP list: connecting percentage first,
@@ -36,14 +39,14 @@ export const TRANSPORTS = {
   curl: {
     id: "curl",
     label: "curl",
-    path: "/libcurl/veltrion.mjs",
+    path: publicUrl("libcurl/veltrion.mjs"),
     note: "compatible",
     blurb: "curl's own HTTP stack — loads YouTube, Cloudflare and other strict sites.",
   },
   epoxy: {
     id: "epoxy",
     label: "epoxy",
-    path: "/epoxy/index.mjs",
+    path: publicUrl("epoxy/index.mjs"),
     note: "fast",
     blurb: "Rust HTTP/2 client. Quick, but many large sites reset its connections.",
   },
@@ -139,7 +142,7 @@ function loadScramjet() {
       resolve(window.$scramjetLoadController().ScramjetController);
       return;
     }
-    const script = h("script", { src: "/scram/scramjet.all.js" });
+    const script = h("script", { src: publicUrl("scram/scramjet.all.js") });
     script.onload = () => {
       try {
         resolve(window.$scramjetLoadController().ScramjetController);
@@ -162,9 +165,9 @@ function getController() {
     const controller = new ScramjetController({
       prefix: PROXY_PREFIX,
       files: {
-        wasm: "/scram/scramjet.wasm.wasm",
-        all: "/scram/scramjet.all.js",
-        sync: "/scram/scramjet.sync.js",
+        wasm: publicUrl("scram/scramjet.wasm.wasm"),
+        all: publicUrl("scram/scramjet.all.js"),
+        sync: publicUrl("scram/scramjet.sync.js"),
       },
       flags: {
         serviceworkers: false,
@@ -196,7 +199,7 @@ function getConnection() {
   if (!connection) {
     const BareMux = window.BareMux;
     if (!BareMux) throw new Error("bare-mux failed to load");
-    connection = new BareMux.BareMuxConnection("/baremux/worker.js");
+    connection = new BareMux.BareMuxConnection(publicUrl("baremux/worker.js"));
   }
   return connection;
 }

@@ -11,6 +11,7 @@ import { readAppFiles, walkAppFiles } from "./marketplace/install.js";
 import { bundleApp } from "./marketplace/bundle.js";
 import * as fs from "../core/fs.js";
 import { getAccount } from "../core/store.js";
+import { appRoute } from "../core/public-url.js";
 
 const MIME_BY_EXT = {
   css: "text/css",
@@ -274,7 +275,7 @@ export async function mount({ body, app, desktop, win }) {
     frame?.remove();
 
     if (await serviceWorkerReady()) {
-      const src = `/appfs/${record.id}/${record.entry.split("/").map(encodeURIComponent).join("/")}`;
+      const src = `${appRoute("appfs")}${record.id}/${record.entry.split("/").map(encodeURIComponent).join("/")}`;
       frame = createFrame({ src, title: record.name, sameOrigin: true });
     } else {
       /* No service worker (private mode, file://, first paint): inline the app

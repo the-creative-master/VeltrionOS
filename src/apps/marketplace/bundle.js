@@ -11,6 +11,7 @@
  * The output has no relative references left, so it runs from anywhere —
  * a single file, a zip, or a `file://` tab.
  */
+import { BASE } from "../../core/public-url.js";
 
 const JS_TEXT = /\.(m?js|cjs|jsx?)$/i;
 const CSS_TEXT = /\.css$/i;
@@ -60,6 +61,12 @@ const dirOf = (path) => {
 };
 
 /** Resolve `ref` against `fromDir`, collapsing . and .. — null when external. */
+/* Routes the service worker answers itself — never fetch or inline these. */
+function isInternalRoute(ref) {
+  const path = BASE !== "/" && ref.startsWith(BASE) ? `/${ref.slice(BASE.length)}` : ref;
+  return path.startsWith("/appfs") || path.startsWith("/vfs");
+}
+
 export function resolveRef(fromDir, ref) {
   if (!ref) return null;
   const clean = String(ref).trim().split("#")[0].split("?")[0];
@@ -487,7 +494,7 @@ export default css;`;
   /* Nothing relative should survive; report it instead of shipping a dud. */
   for (const match of html.matchAll(/\b(?:src|href|poster|action)\s*=\s*["'](?!data:|#|https?:|\/\/|mailto:|javascript:)([^"']+)["']/gi)) {
     const ref = match[1];
-    if (ref.startsWith("/appfs") || ref.startsWith("/vfs")) continue;
+    if (isInternalRoute(ref)) continue;
     const target = locate(baseDir, ref);
     if (target) {
       const url = await dataUrlFor(target);

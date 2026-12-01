@@ -1,8 +1,8 @@
 export const VERSION = {
   name: "Veltrion OS",
-  short: "1.0.0",
-  full: "1.0.0 “Neon” (build 1000)",
-  kernel: "veltrion-neon 1.0.0",
+  short: "0.1 beta",
+  full: "Beta 0.1 (build 010)",
+  kernel: "veltrion-neon 0.1.0-beta",
   released: "2026-11-30",
 };
 
@@ -52,5 +52,15 @@ export const FEATURES = [
 ];
 
 export const CHANGELOG = [
-  { version: "1.0.0", date: "2026-11-30", notes: ["First release: shell, marketplace, browser, runtimes."] },
+  {
+    version: "0.1 beta",
+    date: "2026-11-30",
+    notes: [
+      "First public beta. The shell is feature-complete: window manager, desks, session restore, home screen.",
+      "Marketplace installs straight from GitHub and runs multi-file repos, or flattens them to one index.html.",
+      "Veltriax browses the real web over a wisp relay, with per-site cookies and a transport switch.",
+      "Eight language runtimes run in the tab: JavaScript, Node.js, Python, Lua, Luau, TypeScript, HTML/CSS and Markdown.",
+      "Deploys to GitHub Pages under a project subfolder as well as to a Node server at the root.",
+    ],
+  },
 ];

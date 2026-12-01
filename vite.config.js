@@ -1,6 +1,9 @@
 import { defineConfig } from "vite";
 
 export default defineConfig({
+  /* "/" on our own origin, "/VeltrionOS/" for a GitHub Pages project site:
+     `BASE_PATH` is set on the command line by the Pages workflow only. */
+  base: process.env.BASE_PATH || "/",
   server: {
     host: "0.0.0.0",
     port: 5173,
