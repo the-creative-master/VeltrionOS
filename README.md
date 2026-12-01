@@ -48,7 +48,8 @@ platform health checks.
 `https://user.github.io/VeltrionOS/` works: the worker registers at `/VeltrionOS/`
 and claims that scope, and every vendored runtime (`scram/`, `appfs/`, `pyodide/`,
 `luau/` …) and the proxy route move with it. `.github/workflows/pages.yml` builds
-and publishes on every push to `main`; locally it is the same command:
+and publishes on every push to `main` (switch Pages on once: **Settings → Pages →
+Build and deployment → Source: GitHub Actions**); locally it is the same command:
 
 ```bash
 BASE_PATH=/VeltrionOS/ npm run build     # trailing slash, matches the repo name
