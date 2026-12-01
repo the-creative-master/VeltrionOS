@@ -10,6 +10,7 @@ import { icon } from "../core/icons.js";
 import { getSettings, saveSettings, uid } from "../core/store.js";
 import { formatBytes } from "../core/dom.js";
 import * as fs from "../core/fs.js";
+import * as cookies from "../core/cookies.js";
 
 const PROXY_PREFIX = "/scram/service/";
 
@@ -45,6 +46,54 @@ export const TRANSPORTS = {
     blurb: "Rust HTTP/2 client. Quick, but many large sites reset its connections.",
   },
 };
+
+/* ---------------------------------------------------------- site prefs --- */
+const SITES_KEY = "veltrion.sites";
+
+function loadSitePrefs() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SITES_KEY) || "{}");
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSitePrefs(prefs) {
+  try {
+    localStorage.setItem(SITES_KEY, JSON.stringify(prefs));
+  } catch {
+    /* private mode — the choice lasts for the session only */
+  }
+}
+
+/** Site key: `www.` is irrelevant, and every Reddit host shares one policy. */
+export function siteKey(host) {
+  const clean = String(host || "").toLowerCase().replace(/^www\./, "");
+  if (/(^|\.)reddit\.com$/.test(clean)) return "reddit.com";
+  return clean;
+}
+
+export function sitePref(host) {
+  const prefs = loadSitePrefs()[siteKey(host)] || {};
+  return { cookies: prefs.cookies !== false, classic: prefs.classic !== false };
+}
+
+export function setSitePref(host, patch) {
+  const key = siteKey(host);
+  const prefs = loadSitePrefs();
+  prefs[key] = { ...(prefs[key] || {}), ...patch };
+  saveSitePrefs(prefs);
+  return prefs[key];
+}
+
+/* Cookies are only kept for sites that have not opted out. */
+async function enforceCookiePolicy() {
+  const prefs = loadSitePrefs();
+  const denied = Object.keys(prefs).filter((key) => prefs[key]?.cookies === false);
+  if (!denied.length) return 0;
+  return cookies.enforcePolicy((domain) => prefs[siteKey(domain)]?.cookies !== false);
+}
 
 const SEARCH = {
   duckduckgo: { label: "DuckDuckGo", url: "https://duckduckgo.com/?q=%s" },
@@ -285,6 +334,7 @@ export function mount({ body, desktop, args, win }) {
   let wispUrl = settings.wispUrl || WISP_PRESETS[0].url;
   let transportId = TRANSPORTS[settings.wispTransport] ? settings.wispTransport : "curl";
   let relayVerified = null;
+  let sitePanel = null;
 
   /* Scramjet hands intercepted downloads to a window client instead of letting
      the browser navigate to the file. Save them into the virtual filesystem so
@@ -355,6 +405,12 @@ export function mount({ body, desktop, args, win }) {
     statusDot,
     "wisp",
   );
+  const siteChip = h(
+    "button",
+    { class: "chip", type: "button", title: "Site settings: cookies and classic mode", onclick: () => toggleSitePanel() },
+    icon("shield"),
+    "site",
+  );
   const menuBtn = h("button", { class: "icon-btn", type: "button", title: "Menu", onclick: (event) => openMenu(event) }, icon("dots"));
 
   const bar = h(
@@ -365,6 +421,7 @@ export function mount({ body, desktop, args, win }) {
     reloadBtn,
     homeBtn,
     h("div", { class: "omni" }, icon("search"), omni, starBtn),
+    siteChip,
     shieldChip,
     menuBtn,
   );
@@ -554,7 +611,7 @@ export function mount({ body, desktop, args, win }) {
 
     const why = describeTrace(trace);
     const fallback = siteFallback(tab.url);
-    const useFallback = Boolean(fallback) && !tab.usedFallback;
+    const useFallback = Boolean(fallback) && !tab.usedFallback && sitePref(new URL(fallback.url).hostname).classic;
     const other = transportId === "curl" ? "epoxy" : "curl";
     const nextRelay = WISP_PRESETS.map((preset) => preset.url).find((url) => url !== wispUrl);
     const plan = useFallback
@@ -610,8 +667,18 @@ export function mount({ body, desktop, args, win }) {
 
   async function navigate(target, tab = tabs.find((item) => item.id === activeId)) {
     if (!tab) tab = newTab();
-    const url = normalizeTarget(target, searchEngine);
+    let url = normalizeTarget(target, searchEngine);
     if (!url) return;
+
+    /* Reddit's new shell is an SPA that reloads itself out of the rewrite, so
+       reddit hosts go to the classic site unless the site panel says otherwise. */
+    const classic = siteFallback(url);
+    if (classic && sitePref(new URL(classic.url).hostname).classic && /(^|\.)reddit\.com$/i.test(new URL(url).hostname)) {
+      url = classic.url;
+      tab.classicSwitch = true;
+    } else {
+      tab.classicSwitch = false;
+    }
 
     const isProxy = /^https?:/i.test(url);
 
@@ -715,12 +782,16 @@ export function mount({ body, desktop, args, win }) {
         /* Scramjet draws its own failure page and fills the reason in after its
            scripts run, so check now and once more a beat later. */
         if (!checkProxyError(tab)) {
-          statusText.textContent = "loaded";
+          statusText.textContent = tab.classicSwitch ? "loaded · classic Reddit" : "loaded";
           statusDot.style.color = "var(--ok)";
         }
         setTimeout(() => {
           if (tab.frame === frame && checkProxyError(tab)) statusDot.style.color = "var(--danger)";
         }, 400);
+        /* Drop cookies for sites that opted out, right after the page runs. */
+        enforceCookiePolicy().then((removed) => {
+          if (removed) console.info(`Veltrion: dropped ${removed} cookie(s) for sites with cookies off`);
+        });
       });
     }
 
@@ -967,6 +1038,144 @@ export function mount({ body, desktop, args, win }) {
     body.append(wispPanel);
   }
 
+  /* ------------------------------------------------------------ site panel --- */
+  function activeHost() {
+    const tab = tabs.find((item) => item.id === activeId);
+    if (!tab?.url) return null;
+    try {
+      return new URL(tab.url).hostname;
+    } catch {
+      return null;
+    }
+  }
+
+  function toggleSitePanel() {
+    if (sitePanel) {
+      closeSitePanel();
+      return;
+    }
+    const host = activeHost();
+    if (!host) {
+      desktop.toasts.info("No site yet", "Open a page first, then you can set cookies for it.");
+      return;
+    }
+
+    const content = h("div", { class: "stack", style: { gap: "10px" } });
+    const counter = h("div", { class: "hint" }, "checking…");
+    const classicRow = h("div");
+
+    const toggleRow = (label, description, value, onChange) => {
+      const state = h("span", { class: `chip${value ? " accent" : ""}` }, value ? "on" : "off");
+      const button = h(
+        "button",
+        {
+          class: "site-row",
+          type: "button",
+          onclick: () => {
+            const next = !value;
+            value = next;
+            state.textContent = next ? "on" : "off";
+            state.className = `chip${next ? " accent" : ""}`;
+            onChange(next);
+          },
+        },
+        h("div", { class: "grow" }, h("b", {}, label), h("div", { class: "hint" }, description)),
+        state,
+      );
+      return h("div", { class: "site-toggle" }, button);
+    };
+
+    const prefs = sitePref(host);
+    const key = siteKey(host);
+
+    const renderClassic = () => {
+      if (key !== "reddit.com") {
+        classicRow.replaceChildren();
+        return;
+      }
+      const current = sitePref(host).classic;
+      classicRow.replaceChildren(
+        toggleRow(
+          "Classic Reddit",
+          "old.reddit.com is plain HTML and works through the proxy; the new shell rarely survives.",
+          current,
+          (next) => {
+            setSitePref(host, { classic: next });
+            desktop.toasts.info(next ? "Classic Reddit on" : "Classic Reddit off", next ? "reddit.com now opens old.reddit.com." : "reddit.com will try the new interface.");
+            if (next) navigate("https://old.reddit.com/");
+          },
+        ),
+      );
+    };
+
+    const refresh = async () => {
+      try {
+        const count = await cookies.countForHost(key);
+        counter.textContent = count
+          ? `${count} cookie(s) stored for ${key}.`
+          : `No cookies stored for ${key}.`;
+      } catch {
+        counter.textContent = "Could not read the cookie jar.";
+      }
+    };
+
+    const clearBtn = h(
+      "button",
+      { class: "btn small", type: "button" },
+      icon("trash"),
+      "Clear cookies",
+    );
+    clearBtn.addEventListener("click", async () => {
+      const removed = await cookies.clearHost(key);
+      desktop.toasts.info(removed ? "Cookies cleared" : "Nothing to clear", removed ? `${removed} cookie(s) removed for ${key}.` : key);
+      await refresh();
+      reload();
+    });
+
+    content.append(
+      toggleRow(
+        "Allow cookies on this site",
+        "Sign-ins and preferences survive reloads while this is on. Turn it off and the jar is emptied for this site after every page load.",
+        prefs.cookies,
+        async (next) => {
+          setSitePref(host, { cookies: next });
+          if (!next) {
+            const removed = await cookies.clearHost(key);
+            desktop.toasts.warn("Cookies off for this site", `${removed} cookie(s) dropped. Pages will forget you here.`);
+          } else {
+            desktop.toasts.success("Cookies on", `${key} can store cookies again.`);
+          }
+          await refresh();
+        },
+      ),
+      classicRow,
+      counter,
+      h("div", { class: "row", style: { gap: "8px" } }, clearBtn),
+    );
+
+    sitePanel = h(
+      "div",
+      { class: "wisp-panel site-panel" },
+      h(
+        "div",
+        { class: "row between", style: { marginBottom: "10px" } },
+        h("b", { style: { fontSize: "12.5px" } }, host),
+        h("button", { class: "icon-btn", type: "button", onclick: closeSitePanel, "aria-label": "Close" }, icon("close")),
+      ),
+      content,
+    );
+    body.append(sitePanel);
+    renderClassic();
+    refresh();
+    /* The worker writes the jar a beat after the page runs. */
+    setTimeout(refresh, 700);
+  }
+
+  function closeSitePanel() {
+    sitePanel?.remove();
+    sitePanel = null;
+  }
+
   function openMenu(event) {
     const x = event.clientX - 180;
     const y = event.clientY + 12;
@@ -986,6 +1195,7 @@ export function mount({ body, desktop, args, win }) {
           },
         },
         { label: "Relay settings", icon: "globe", onClick: () => toggleWispPanel() },
+        { label: "Site settings (cookies)", icon: "shield", onClick: () => toggleSitePanel() },
         { label: "History", icon: "history", onClick: () => showHistory() },
         { label: "Bookmarks", icon: "star", onClick: () => showBookmarks() },
         { separator: true },
@@ -1110,6 +1320,16 @@ export function mount({ body, desktop, args, win }) {
   win.setTitle("Veltriax");
   statusText.textContent = "relay idle";
   starBtn.style.color = "";
+
+  /* Global policy: sessions that ask not to remember cookies start empty. */
+  if (getSettings().keepCookies === false) {
+    cookies
+      .clearAll()
+      .then((removed) => {
+        if (removed) desktop.toasts.info("Cookies cleared", `${removed} stored cookie(s) removed — “Remember cookies” is off.`);
+      })
+      .catch(() => {});
+  }
 
   /* Warm the engine and the transport so the first click does not pay for it. */
   setTimeout(() => {

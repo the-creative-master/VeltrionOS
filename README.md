@@ -175,6 +175,24 @@ when the browser mounts, so the first address you type does not pay for the
 download; and a failing page walks a short ladder — lightweight site, other
 transport, next relay — before it stops and asks you to pick one.
 
+**Cookies.** The proxy keeps its own cookie jar — Scramjet's `$scramjet`
+IndexedDB record, keyed `domain@path@name` — so a sign-in survives reloads and
+new tabs. The **site chip** in the toolbar opens the per-site panel: a cookie
+switch, the number of cookies stored for that host, and a clear button. Turning
+the switch off empties that site's jar immediately *and* after every page load,
+which is enforced by rewriting the jar and telling the service worker to drop
+its in-memory copy. Settings → Browser has a global “Remember cookies” switch
+(off = a clean jar every time the browser opens) and a “Clear jar now” button.
+
+![Per-site cookie panel](docs/site-panel.png)
+
+**Reddit.** `reddit.com` and `www.reddit.com` are routed to `old.reddit.com` by
+default, because the new `shreddit` shell is a JavaScript + WebSocket app that
+reloads itself out of the rewrite while the classic site is plain HTML. The
+mapping lives in the same site panel — switch “Classic Reddit” off if you want
+to try the new interface. If the classic site fails anyway, the URL is retried
+once on the other transport, then on the next relay.
+
 Reddit is the known hard case: its `shreddit` shell is a JavaScript + WebSocket
 app that reloads itself out of the rewrite. A failing `reddit.com` URL is
 therefore retried once on **old.reddit.com**, which is plain server-rendered

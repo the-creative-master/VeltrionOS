@@ -728,6 +728,53 @@ await checkAsync("paint exports real PNGs into /Pictures", async () => {
   }
 });
 
+await checkAsync("cookie jar groups, matches and clears per host", async () => {
+  const jar = await import("../src/core/cookies.js");
+  const now = Date.now();
+  const cookie = (domain, name) => ({ domain, path: "/", name, value: "v" + name, sameSite: "lax", expires: new Date(now + 864e5).toString() });
+
+  await jar.writeJar({
+    ".reddit.com/@session": cookie(".reddit.com", "session"),
+    ".reddit.com/@token": cookie(".reddit.com", "token"),
+    ".example.com/@a": cookie(".example.com", "a"),
+  });
+
+  const loaded = await jar.readJar();
+  if (Object.keys(loaded).length !== 3) throw new Error(`jar has ${Object.keys(loaded).length} entries`);
+
+  const sites = jar.sites(loaded);
+  if (!sites.find((entry) => entry.host === "reddit.com" && entry.count === 2)) throw new Error("sites() lost reddit");
+
+  if (!jar.matchesHost(cookie(".reddit.com", "x"), "www.reddit.com")) throw new Error("parent-domain match failed");
+  if (jar.matchesHost(cookie(".reddit.com", "x"), "example.com")) throw new Error("unrelated host matched");
+  if ((await jar.countForHost("www.reddit.com")) !== 2) throw new Error("countForHost wrong");
+
+  const removed = await jar.clearHost("reddit.com");
+  if (removed !== 2) throw new Error(`clearHost removed ${removed}`);
+  const after = await jar.readJar();
+  if (Object.keys(after).length !== 1) throw new Error("clearHost removed the wrong cookies");
+  await jar.clearAll();
+  if (Object.keys(await jar.readJar()).length !== 0) throw new Error("clearAll left cookies");
+});
+
+await checkAsync("site preferences drive cookies and classic Reddit", async () => {
+  const { siteKey, sitePref, setSitePref, siteFallback } = await import("../src/apps/browser.js");
+  if (siteKey("www.reddit.com") !== "reddit.com" || siteKey("old.reddit.com") !== "reddit.com")
+    throw new Error("reddit hosts do not share a policy");
+  if (siteKey("www.example.com") !== "example.com") throw new Error("www is not stripped");
+
+  const defaults = sitePref("www.example.com");
+  if (!defaults.cookies || !defaults.classic) throw new Error("defaults should be permissive");
+
+  setSitePref("www.example.com", { cookies: false });
+  if (sitePref("example.com").cookies !== false) throw new Error("preference did not stick");
+  setSitePref("www.example.com", { cookies: true });
+  if (sitePref("example.com").cookies !== true) throw new Error("preference did not reset");
+
+  const mapped = siteFallback("https://www.reddit.com/r/webdev/");
+  if (!mapped || mapped.url !== "https://old.reddit.com/r/webdev/") throw new Error("no classic mapping");
+});
+
 /* ----------------------------------------------------------------- report --- */
 console.log("");
 for (const [status, name] of results) {

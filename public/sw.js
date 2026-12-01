@@ -78,6 +78,36 @@ async function ensureScramjetConfig(maxWait = 5000) {
   return false;
 }
 
+/** Re-read the cookie jar after the page edited it in IndexedDB. */
+async function reloadCookies() {
+  if (!scramjet) return;
+  try {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("$scramjet", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const jar = await new Promise((resolve, reject) => {
+      const tx = db.transaction("cookies", "readonly");
+      const request = tx.objectStore("cookies").get("cookies");
+      request.onsuccess = () => resolve(request.result || {});
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    scramjet.cookieStore.load(JSON.stringify(jar || {}));
+    console.log("Veltrion SW: cookie jar reloaded", Object.keys(jar || {}).length, "cookie(s)");
+  } catch (error) {
+    console.warn("Veltrion SW: cookie reload failed", error);
+  }
+}
+
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (!data || data.veltrion$type !== "cookies:reload") return;
+  if (typeof event.waitUntil === "function") event.waitUntil(reloadCookies());
+  else reloadCookies();
+});
+
 /* ------------------------------------------------------------------- vfs --- */
 function openVfs() {
   return new Promise((resolve, reject) => {

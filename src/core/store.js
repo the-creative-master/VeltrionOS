@@ -37,6 +37,8 @@ export const DEFAULT_SETTINGS = {
   /* "curl" = libcurl.js (curl's HTTP stack, survives sites that reject epoxy's
      HTTP/2 client). "epoxy" = the Rust transport, faster but often blocked. */
   wispTransport: "curl",
+  /* Purge the proxy cookie jar when the browser opens, i.e. forget everything. */
+  keepCookies: true,
   searchEngine: "duckduckgo",
   browserHome: "veltrion://newtab",
   bootSeen: false,

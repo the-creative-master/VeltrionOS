@@ -8,6 +8,7 @@ import { changePassword, regenerateRecoveryKey, verifyPassword, AVATAR_GLYPHS } 
 import { THEMES, WALLPAPERS, previewWallpaper } from "../theme/themes.js";
 import * as fs from "../core/fs.js";
 import { WISP_PRESETS, probeWisp, TRANSPORTS } from "./browser.js";
+import { clearAll as clearCookies } from "../core/cookies.js";
 import { VERSION, SHORTCUTS } from "./about-data.js";
 
 const SECTIONS = [
@@ -469,6 +470,45 @@ export function mount({ body, desktop, args }) {
           ),
         ),
         h("p", { class: "hint", style: { marginTop: "8px" } }, TRANSPORTS[settings.wispTransport]?.blurb || TRANSPORTS.curl.blurb),
+      ),
+      h(
+        "div",
+        { class: "card", style: { marginTop: "14px" } },
+        h(
+          "div",
+          { class: "card-head" },
+          h("div", {}, h("h4", {}, "Cookies"), h("p", {}, "Sites keep their own cookies in the proxy jar. Turn this off to start every session signed out.")),
+        ),
+        h(
+          "div",
+          { class: "row", style: { gap: "8px", alignItems: "center" } },
+          h(
+            "button",
+            {
+              class: `btn small${settings.keepCookies ? " primary" : ""}`,
+              type: "button",
+              onclick: () => {
+                saveSettings({ keepCookies: !settings.keepCookies });
+                render();
+              },
+            },
+            settings.keepCookies ? "Remember cookies" : "Forget on start",
+          ),
+          h(
+            "button",
+            {
+              class: "btn small",
+              type: "button",
+              onclick: async () => {
+                const removed = await clearCookies();
+                status.textContent = removed ? `${removed} cookie(s) cleared.` : "No cookies stored.";
+              },
+            },
+            icon("trash"),
+            "Clear jar now",
+          ),
+        ),
+        h("p", { class: "hint", style: { marginTop: "8px" } }, "Per-site cookie control lives in Veltriax: the “site” chip in the toolbar."),
       ),
       h(
         "div",
