@@ -116,6 +116,16 @@ export const APPS = [
     load: () => import("./media.js"),
   },
   {
+    id: "paint",
+    name: "Paint",
+    icon: "paint",
+    color: "#f472b6",
+    category: "Media",
+    description: "Draw and save PNGs",
+    window: { width: 1000, height: 660 },
+    load: () => import("./paint.js"),
+  },
+  {
     id: "about",
     name: "About",
     icon: "about",

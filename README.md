@@ -86,6 +86,7 @@ and the profile comes back.
 | Terminal | `vsh`: ls/cd/cat/write/mkdir/rm/mv/cp/tree/open/apps/run/py/lua/install/theme/wallpaper/wisp/ps/kill/neofetch |
 | Veltriax | Scramjet 1.1 + bare-mux over any wisp relay, with a switchable TLS transport (libcurl.js by default, epoxy if you want speed), multi-tab, 13 relay presets, bookmarks, history, per-relay latency test and automatic relay failover |
 | Settings | Theme accents, six procedural wallpapers, password, recovery key, backup/restore, danger zone |
+| Paint | Brush, eraser, line, rectangle, ellipse, flood fill and eyedropper; 12-swatch palette plus a colour picker, brush size, undo/redo, opens any picture from the FS and saves PNGs into `/Pictures` |
 | Others | Calculator (no `eval`), Text Editor, Task Manager, Media, About |
 
 ### Imported repos run as real sites
@@ -159,6 +160,8 @@ fingerprint, and keeps epoxy as a one-click alternative in the relay panel
 on the other automatically.
 
 ![Relay panel with the transport switch](docs/relay.png)
+
+![Paint](docs/paint.png)
 
 **Downloads.** Scramjet intercepts responses that are clearly files
 (`content-disposition: attachment`, or a non-document MIME type) and hands them

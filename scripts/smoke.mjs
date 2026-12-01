@@ -715,6 +715,19 @@ await checkAsync("relays are raced in parallel before falling back", async () =>
   if (!/tab\.rotated/.test(source)) throw new Error("no relay rotation after repeated failures");
 });
 
+await checkAsync("paint exports real PNGs into /Pictures", async () => {
+  const { APPS } = await import("../src/apps/registry.js");
+  const paint = APPS.find((app) => app.id === "paint");
+  if (!paint) throw new Error("paint is not registered");
+  const source = readFileSync("src/apps/paint.js", "utf8");
+  if (!/canvas\.toBlob\(/.test(source)) throw new Error("paint does not encode a PNG");
+  if (!/`\/Pictures\/drawing-\$\{index\}\.png`/.test(source)) throw new Error("no /Pictures target");
+  if (!/mime: "image\/png"/.test(source)) throw new Error("saved blob is not typed as PNG");
+  for (const tool of ["brush", "eraser", "line", "rect", "ellipse", "fill", "pick"]) {
+    if (!new RegExp(`id: "${tool}"`).test(source)) throw new Error(`missing tool ${tool}`);
+  }
+});
+
 /* ----------------------------------------------------------------- report --- */
 console.log("");
 for (const [status, name] of results) {
