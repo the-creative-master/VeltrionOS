@@ -7,7 +7,7 @@ import { getSettings, saveSettings, getAccount, saveAccount, idbAll, idbClear, r
 import { changePassword, regenerateRecoveryKey, verifyPassword, AVATAR_GLYPHS } from "../core/accounts.js";
 import { THEMES, WALLPAPERS, previewWallpaper } from "../theme/themes.js";
 import * as fs from "../core/fs.js";
-import { WISP_PRESETS, probeWisp } from "./browser.js";
+import { WISP_PRESETS, probeWisp, TRANSPORTS } from "./browser.js";
 import { VERSION, SHORTCUTS } from "./about-data.js";
 
 const SECTIONS = [
@@ -443,10 +443,36 @@ export function mount({ body, desktop, args }) {
       "div",
       {},
       h("h2", {}, "Browser & network"),
-      h("p", { class: "section-sub" }, "Veltriax proxies pages through wisp relays using Scramjet, epoxy and bare-mux."),
+      h("p", { class: "section-sub" }, "Veltriax proxies pages through wisp relays using Scramjet, bare-mux and a transport that speaks TLS."),
       h(
         "div",
         { class: "card" },
+        h("div", { class: "card-head" }, h("div", {}, h("h4", {}, "Transport"), h("p", {}, "curl handles strict sites; epoxy is quicker but large sites reset its HTTP/2 streams."))),
+        h(
+          "div",
+          { class: "row", style: { gap: "8px" } },
+          ...Object.values(TRANSPORTS).map((item) =>
+            h(
+              "button",
+              {
+                class: `btn small${settings.wispTransport === item.id ? " primary" : ""}`,
+                type: "button",
+                title: item.blurb,
+                onclick: () => {
+                  saveSettings({ wispTransport: item.id });
+                  render();
+                },
+              },
+              item.label,
+              h("span", { class: "hint", style: { marginLeft: "6px" } }, item.note),
+            ),
+          ),
+        ),
+        h("p", { class: "hint", style: { marginTop: "8px" } }, TRANSPORTS[settings.wispTransport]?.blurb || TRANSPORTS.curl.blurb),
+      ),
+      h(
+        "div",
+        { class: "card", style: { marginTop: "14px" } },
         h("div", { class: "card-head" }, h("div", {}, h("h4", {}, "Wisp relay"), h("p", {}, "Recommended: Terbium. Self-host with wisp-js for privacy."))),
         list,
         h("div", { class: "row", style: { gap: "8px", marginTop: "12px" } }, custom, h("button", { class: "btn small", type: "button", onclick: async () => {
@@ -722,7 +748,8 @@ export function mount({ body, desktop, args }) {
           "div",
           { class: "credit-list" },
           h("div", {}, h("b", {}, "Veltrion OS"), " — design, shell, marketplace and runtimes."),
-          h("div", {}, h("b", {}, "Scramjet & epoxy"), " — Mercury Workshop's proxy engine and TLS transport."),
+          h("div", {}, h("b", {}, "Scramjet"), " — Mercury Workshop's proxy engine: URL rewriting plus the service-worker runtime."),
+          h("div", {}, h("b", {}, "libcurl.js & epoxy"), " — the two TLS transports the browser can switch between."),
           h("div", {}, h("b", {}, "wisp-js"), " — the relay protocol behind Veltriax."),
           h("div", {}, h("b", {}, "Pyodide"), " — CPython in WebAssembly."),
           h("div", {}, h("b", {}, "fengari / luau-web"), " — Lua and Luau runtimes."),

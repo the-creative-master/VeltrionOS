@@ -34,6 +34,9 @@ export const DEFAULT_SETTINGS = {
     "wss://wisp.freewisp.org/",
   ],
   wispAutoFailover: true,
+  /* "curl" = libcurl.js (curl's HTTP stack, survives sites that reject epoxy's
+     HTTP/2 client). "epoxy" = the Rust transport, faster but often blocked. */
+  wispTransport: "curl",
   searchEngine: "duckduckgo",
   browserHome: "veltrion://newtab",
   bootSeen: false,

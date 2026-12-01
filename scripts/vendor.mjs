@@ -61,6 +61,12 @@ await copyList(scramjetPath, join(publicDir, "scram"), [
 ]);
 await copyList(baremuxPath, join(publicDir, "baremux"), ["worker.js", "index.js"]);
 await copyList(epoxyPath, join(publicDir, "epoxy"), ["index.mjs"]);
+/* libcurl.js transport — curl's own HTTP stack, so sites that reject epoxy's
+ * HTTP/2 client (YouTube, Cloudflare) still load. */
+const libcurlDist = join(root, "node_modules", "@mercuryworkshop", "libcurl-transport", "dist");
+if (await exists(libcurlDist)) {
+  await copyList(libcurlDist, join(publicDir, "libcurl"), ["index.mjs"]);
+}
 
 /* Python (Pyodide) — loaded lazily by the app runtime. */
 const pyodideDir = join(root, "node_modules", "pyodide");

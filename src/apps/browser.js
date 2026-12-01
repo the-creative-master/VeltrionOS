@@ -27,6 +27,23 @@ export const WISP_PRESETS = [
   { label: "lunaar", url: "wss://lunaar.org/wisp/", note: "community" },
 ];
 
+export const TRANSPORTS = {
+  curl: {
+    id: "curl",
+    label: "curl",
+    path: "/libcurl/veltrion.mjs",
+    note: "compatible",
+    blurb: "curl's own HTTP stack — loads YouTube, Cloudflare and other strict sites.",
+  },
+  epoxy: {
+    id: "epoxy",
+    label: "epoxy",
+    path: "/epoxy/index.mjs",
+    note: "fast",
+    blurb: "Rust HTTP/2 client. Quick, but many large sites reset its connections.",
+  },
+};
+
 const SEARCH = {
   duckduckgo: { label: "DuckDuckGo", url: "https://duckduckgo.com/?q=%s" },
   google: { label: "Google", url: "https://www.google.com/search?q=%s" },
@@ -116,18 +133,21 @@ function getConnection() {
 
 let installedWisp = null;
 
-async function installTransport(wispUrl) {
+async function installTransport(wispUrl, transportId = "curl") {
   const conn = getConnection();
-  if (installedWisp === wispUrl) return;
+  const transport = TRANSPORTS[transportId] || TRANSPORTS.curl;
+  const key = `${transport.id}|${wispUrl}`;
+  if (installedWisp === key) return transport;
   try {
-    await conn.setTransport("/epoxy/index.mjs", [{ wisp: wispUrl }]);
+    await conn.setTransport(transport.path, [{ wisp: wispUrl }]);
   } catch (error) {
     /* The shared bare-mux worker can still be booting on first use. */
     await new Promise((resolve) => setTimeout(resolve, 250));
-    await conn.setTransport("/epoxy/index.mjs", [{ wisp: wispUrl }]);
+    await conn.setTransport(transport.path, [{ wisp: wispUrl }]);
     if (error) console.warn("Veltrion: transport retry after", error.message);
   }
-  installedWisp = wispUrl;
+  installedWisp = key;
+  return transport;
 }
 
 export function probeWisp(url, timeout = 4500) {
@@ -212,6 +232,7 @@ export function mount({ body, desktop, args, win }) {
   const settings = getSettings();
   let searchEngine = settings.searchEngine || "duckduckgo";
   let wispUrl = settings.wispUrl || WISP_PRESETS[0].url;
+  let transportId = TRANSPORTS[settings.wispTransport] ? settings.wispTransport : "curl";
   let relayVerified = null;
   let tabs = [];
   let activeId = null;
@@ -441,7 +462,21 @@ export function mount({ body, desktop, args, win }) {
     const why = describeTrace(trace);
     statusText.textContent = `proxy error: ${why}`;
     statusDot.style.color = "var(--danger)";
-    desktop.toasts.error("That page did not load", `${why} — pick another relay from the toolbar.`);
+    const hint = transportId === "epoxy" ? "switching to curl" : "switching to epoxy";
+    desktop.toasts.error("That page did not load", `${why} — ${hint}.`);
+    /* One automatic retry on the other transport: HTTP/2 resets are an epoxy
+       problem, TLS oddities are a curl one. */
+    if (!tab.transportSwitched) {
+      tab.transportSwitched = true;
+      const other = transportId === "curl" ? "epoxy" : "curl";
+      transportId = other;
+      installedWisp = null;
+      relayVerified = null;
+      saveSettings({ wispTransport: other });
+      setTimeout(() => {
+        if (tab.url) navigate(tab.url, tab);
+      }, 800);
+    }
     return true;
   }
 
@@ -504,7 +539,8 @@ export function mount({ body, desktop, args, win }) {
     }
 
     try {
-      await installTransport(wispUrl);
+      const transport = await installTransport(wispUrl, transportId);
+      statusRight.textContent = `${transport.label} · ${WISP_PRESETS.length} relays known`;
     } catch (error) {
       statusText.textContent = `relay failed: ${error.message}`;
       statusDot.style.color = "var(--danger)";
@@ -671,6 +707,40 @@ export function mount({ body, desktop, args, win }) {
       renderOptions();
     };
 
+    const transportHost = h("div", { class: "wisp-transports" });
+
+    function renderTransports() {
+      transportHost.replaceChildren(
+        ...Object.values(TRANSPORTS).map((item) =>
+          h(
+            "button",
+            {
+              class: `wisp-transport${transportId === item.id ? " active" : ""}`,
+              type: "button",
+              title: item.blurb,
+              onclick: () => {
+                transportId = item.id;
+                installedWisp = null;
+                relayVerified = null;
+                saveSettings({ wispTransport: item.id });
+                renderTransportNote();
+                renderTransports();
+              },
+            },
+            h("b", {}, item.label),
+            h("span", {}, item.note),
+          ),
+        ),
+      );
+    }
+
+    const transportNote = h("div", { class: "hint", style: { marginBottom: "8px" } });
+    function renderTransportNote() {
+      transportNote.textContent = TRANSPORTS[transportId].blurb;
+    }
+    renderTransports();
+    renderTransportNote();
+
     const optionsHost = h("div", { class: "stack", style: { gap: "2px" } });
     const latency = new Map();
 
@@ -725,6 +795,10 @@ export function mount({ body, desktop, args, win }) {
         h("button", { class: "icon-btn", type: "button", onclick: closeWispPanel, "aria-label": "Close" }, icon("close")),
       ),
       h("div", { class: "hint", style: { marginBottom: "10px" } }, "The relay is the only server that sees your traffic. Pick one, or self-host wisp-js for full control."),
+      h("div", { class: "wisp-label" }, "Transport"),
+      transportHost,
+      transportNote,
+      h("div", { class: "wisp-label" }, "Relay"),
       optionsHost,
       h(
         "div",

@@ -9,7 +9,7 @@
  */
 import { JSDOM } from "jsdom";
 import vm from "node:vm";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import "fake-indexeddb/auto";
 
 const dom = new JSDOM(
@@ -671,6 +671,24 @@ await checkAsync("the browser reports scramjet's error page instead of a blank f
   const source = readFileSync("src/apps/browser.js", "utf8");
   if (!/#errorTrace/.test(source)) throw new Error("proxy errors are not surfaced");
   if (!/checkProxyError/.test(source)) throw new Error("no proxy error inspector");
+});
+
+await checkAsync("the browser defaults to the curl transport and can switch", async () => {
+  const store = readFileSync("src/core/store.js", "utf8");
+  if (!/wispTransport:\s*"curl"/.test(store)) throw new Error("curl is not the default transport");
+  const browser = readFileSync("src/apps/browser.js", "utf8");
+  for (const id of ["curl", "epoxy"]) {
+    if (!new RegExp(`${id}:\\s*\\{[\\s\\S]{0,200}path:`).test(browser)) throw new Error(`${id} transport is missing`);
+  }
+  if (!/transportSwitched/.test(browser)) throw new Error("no automatic transport fallback");
+});
+
+await checkAsync("the vendored curl transport normalises header shapes", async () => {
+  const adapter = readFileSync("public/libcurl/veltrion.mjs", "utf8");
+  if (!/toPairs/.test(adapter) || !/toRecord/.test(adapter))
+    throw new Error("adapter does not normalise request/response headers");
+  const bundle = statSync("public/libcurl/index.mjs");
+  if (bundle.size < 500_000) throw new Error(`vendored transport looks wrong (${bundle.size} bytes)`);
 });
 
 /* ----------------------------------------------------------------- report --- */

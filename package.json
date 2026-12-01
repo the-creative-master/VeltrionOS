@@ -25,6 +25,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@mercuryworkshop/libcurl-transport": "^2.0.6",
     "fake-indexeddb": "^6.2.8",
     "jsdom": "^31.0.1",
     "vite": "^8.4.0"

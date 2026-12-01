@@ -84,7 +84,7 @@ and the profile comes back.
 | Code Studio | Write + run HTML, HTML/CSS/JS bundles, JavaScript, Node.js, Python (Pyodide), Lua 5.3 (fengari), Luau (wasm), TypeScript, Markdown — then publish as a desktop app. Opens in the language you asked for (the launcher and marketplace language cards pass it through) and remembers the last one |
 | Marketplace | Import any GitHub repo (`owner/repo`, `@branch`, `/subfolder`) as an app, flatten it to one file, or browse curated shelves — with a blunt warning that most repos are not runnable as shipped |
 | Terminal | `vsh`: ls/cd/cat/write/mkdir/rm/mv/cp/tree/open/apps/run/py/lua/install/theme/wallpaper/wisp/ps/kill/neofetch |
-| Veltriax | Scramjet 1.1 + bare-mux/epoxy over any wisp relay, multi-tab, 13 relay presets, bookmarks, history, per-relay latency test and automatic failover when a relay is down |
+| Veltriax | Scramjet 1.1 + bare-mux over any wisp relay, with a switchable TLS transport (libcurl.js by default, epoxy if you want speed), multi-tab, 13 relay presets, bookmarks, history, per-relay latency test and automatic relay failover |
 | Settings | Theme accents, six procedural wallpapers, password, recovery key, backup/restore, danger zone |
 | Others | Calculator (no `eval`), Text Editor, Task Manager, Media, About |
 
@@ -149,6 +149,17 @@ flashes it first.
 
 ![Two snapped windows](docs/snap.png)
 
+**Proxy transports.** Scramjet only rewrites URLs — the TLS client that actually
+opens the connection is a bare-mux transport, and it decides whether a site
+loads. Epoxy is a Rust HTTP/2 client: fast, but big sites (YouTube, Cloudflare)
+reset its streams with `PROTOCOL_ERROR`. The browser therefore ships
+**libcurl.js** as the default transport, which uses curl's own HTTP stack and TLS
+fingerprint, and keeps epoxy as a one-click alternative in the relay panel
+(and in Settings → Browser). A page that fails on one transport is retried once
+on the other automatically.
+
+![Relay panel with the transport switch](docs/relay.png)
+
 **Calendar and notifications.** The clock on the shelf is its own target: it
 opens a month calendar with today marked plus a notification centre. Toasts fade
 on their own but stay in that list until you dismiss or clear them, so nothing
@@ -164,7 +175,7 @@ Keyboard: `Super` / `Ctrl+Space` launcher, `Alt+Tab` cycle, `Ctrl+W` close,
 - `src/shell` — desktop session: wallpaper, taskbar, launcher, quick settings, lock screen, toasts.
 - `src/apps` — every built-in app is a lazily loaded ES module; `src/apps/runtimes` holds the language backends.
 - `public/sw.js` — service worker: `/scram/service/*` (proxy — it loads the scramjet config from IndexedDB before routing, because the message the controller posts only reaches the worker's own field, not the rewriter), `/appfs/<id>/*` (installed apps), `/vfs/<path>` (raw files with correct MIME).
-- `public/{scram,baremux,epoxy,pyodide,luau,fengari}` — vendored by `scripts/vendor.mjs`, kept out of the app bundle.
+- `public/{scram,baremux,epoxy,libcurl,pyodide,luau,fengari}` — vendored by `scripts/vendor.mjs`, kept out of the app bundle. `public/libcurl/veltrion.mjs` is a thin adapter: bare-mux 2.x passes request headers as an object and expects response headers as a record, while the released transport iterates both as pairs.
 
 Everything is local: no server, no accounts service. Data lives in IndexedDB,
 the UI state in localStorage, and the password only as a PBKDF2-SHA256 verifier
