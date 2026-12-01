@@ -69,17 +69,44 @@ export function createTaskbar(desktop) {
   const clockDate = h("span", { class: "date" });
   const clockTime = h("span", { class: "time" });
 
-  /* One hit target for the whole status cluster, like the shelf's tray. */
+  /* Tray icons open quick settings; the clock opens the calendar. Two targets,
+     like a real shelf. */
   const statusButton = h(
     "button",
     {
       class: "shelf-status-button",
       type: "button",
-      "aria-label": "System tray and quick settings",
+      "aria-label": "Quick settings",
+      title: "Quick settings",
       onclick: () => desktop.showQuickPanel(),
     },
     h("span", { class: "status-icons" }, wifiBtn, volumeBtn, batteryButton),
-    h("span", { class: "status-clock" }, clockTime, clockDate),
+  );
+
+  const clockButton = h(
+    "button",
+    {
+      class: "shelf-clock status-clock",
+      type: "button",
+      "aria-label": "Calendar and notifications",
+      onclick: () => desktop.showDatePanel(),
+    },
+    clockTime,
+    clockDate,
+  );
+
+  const deskLabel = h("span", { class: "shelf-desk-label" }, "1");
+  const deskButton = h(
+    "button",
+    {
+      class: "shelf-desks",
+      type: "button",
+      "aria-label": "Desks",
+      title: "Desks — Ctrl+Alt+←/→",
+      onclick: (event) => desktop.showDeskMenu(event),
+    },
+    icon("layers"),
+    deskLabel,
   );
 
   const avatarBtn = h("button", { class: "shelf-avatar", type: "button", title: "Account", "aria-label": "Account menu" });
@@ -87,9 +114,9 @@ export function createTaskbar(desktop) {
   const el = h(
     "div",
     { class: "taskbar shelf" },
-    h("div", { class: "shelf-start" }, launcherBtn),
+    h("div", { class: "shelf-start" }, launcherBtn, deskButton),
     appsRow,
-    h("div", { class: "shelf-status" }, statusButton, avatarBtn),
+    h("div", { class: "shelf-status" }, statusButton, clockButton, avatarBtn),
   );
 
   function paintAvatar() {
@@ -99,6 +126,13 @@ export function createTaskbar(desktop) {
     avatarBtn.style.setProperty("--avatar-hue", String(hue));
     avatarBtn.title = account?.displayName || "Account";
     avatarBtn.onclick = (event) => desktop.showAccountMenu(event);
+  }
+
+  function paintDesks() {
+    const info = desktop.wm?.deskInfo?.() || { count: 1, active: 0 };
+    deskLabel.textContent = String(info.active + 1);
+    deskButton.classList.toggle("has-many", info.count > 1);
+    deskButton.title = `Desk ${info.active + 1} of ${info.count} · Ctrl+Alt+←/→`;
   }
 
   function paintStatus() {
@@ -190,11 +224,13 @@ export function createTaskbar(desktop) {
   const timer = setInterval(tick, 1000);
   paintAvatar();
   paintStatus();
+  paintDesks();
   renderButtons();
 
   const offWindows = on("windows", () => renderButtons());
   const offAccount = on("account", () => paintAvatar());
   const offSettings = on("settings", () => paintStatus());
+  const offDesks = on("desks", () => paintDesks());
   const onNetwork = () => paintStatus();
   window.addEventListener("online", onNetwork);
   window.addEventListener("offline", onNetwork);
@@ -203,11 +239,13 @@ export function createTaskbar(desktop) {
     el,
     renderButtons,
     paintStatus,
+    paintDesks,
     destroy() {
       clearInterval(timer);
       offWindows();
       offAccount();
       offSettings();
+      offDesks();
       window.removeEventListener("online", onNetwork);
       window.removeEventListener("offline", onNetwork);
       el.remove();

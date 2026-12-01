@@ -293,3 +293,8 @@
 .window-body > * {
   min-height: 0;
 }
+
+/* Windows on another virtual desk are parked, not closed. */
+.window.is-offdesk {
+  display: none;
+}

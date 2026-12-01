@@ -237,6 +237,11 @@ export function createLauncher(desktop) {
       ),
       h(
         "button",
+        { class: "icon-btn", type: "button", title: "Keyboard shortcuts (Ctrl+/)", onclick: () => { close(); desktop.shortcuts.open(); } },
+        icon("terminal"),
+      ),
+      h(
+        "button",
         { class: "icon-btn", type: "button", title: "Settings", onclick: () => { close(); desktop.openApp("settings"); } },
         icon("settings"),
       ),

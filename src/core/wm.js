@@ -17,6 +17,9 @@ export function createWindowManager(layer, taskbarLayer) {
   let zCounter = 10;
   let cascade = 0;
   let activeId = null;
+  /* Virtual desks: each window belongs to one, and only the active desk's
+     windows are on screen. */
+  const desks = { count: 1, active: 0 };
 
   const snapGhost = h("div", { class: "snap-ghost", "aria-hidden": "true" });
   taskbarLayer.append(snapGhost);
@@ -30,6 +33,8 @@ export function createWindowManager(layer, taskbarLayer) {
       glyph: win.glyph,
       color: win.color,
       minimized: win.minimized,
+      desk: win.desk,
+      offDesk: win.desk !== desks.active,
       active: win.id === activeId,
     }));
   }
@@ -50,9 +55,78 @@ export function createWindowManager(layer, taskbarLayer) {
     };
   }
 
+  function deskInfo() {
+    return { count: desks.count, active: desks.active };
+  }
+
+  function topWindowOnDesk(index) {
+    return [...windows.values()]
+      .filter((win) => win.desk === index && !win.minimized)
+      .sort((a, b) => Number(b.el.style.zIndex) - Number(a.el.style.zIndex))[0];
+  }
+
+  function paintDesks() {
+    for (const win of windows.values()) {
+      const off = win.desk !== desks.active;
+      win.el.classList.toggle("is-offdesk", off);
+      win.el.setAttribute("aria-hidden", off ? "true" : "false");
+    }
+    emit("desks", deskInfo());
+  }
+
+  function setDesk(index) {
+    const next = Math.max(0, Math.min(desks.count - 1, index));
+    if (next === desks.active) return desks.active;
+    desks.active = next;
+    if (activeId && windows.get(activeId)?.desk !== next) activeId = null;
+    paintDesks();
+    const top = topWindowOnDesk(next);
+    if (top) focus(top.id);
+    else broadcast();
+    return desks.active;
+  }
+
+  function addDesk() {
+    if (desks.count >= 6) return desks.count;
+    desks.count += 1;
+    emit("desks", deskInfo());
+    return desks.count;
+  }
+
+  function removeDesk(index) {
+    if (desks.count <= 1) return desks.count;
+    const target = index ?? desks.active;
+    for (const win of windows.values()) {
+      if (win.desk === target) win.desk = Math.max(0, target - 1);
+      else if (win.desk > target) win.desk -= 1;
+    }
+    desks.count -= 1;
+    desks.active = Math.min(desks.active, desks.count - 1);
+    paintDesks();
+    broadcast();
+    return desks.count;
+  }
+
+  function moveToDesk(id, index) {
+    const win = windows.get(id);
+    if (!win) return;
+    const target = Math.max(0, Math.min(desks.count - 1, index));
+    win.desk = target;
+    paintDesks();
+    if (target !== desks.active) {
+      if (activeId === id) {
+        activeId = null;
+        const top = topWindowOnDesk(desks.active);
+        if (top) focus(top.id);
+      }
+    }
+    broadcast();
+  }
+
   function focus(id) {
     const win = windows.get(id);
     if (!win) return;
+    if (win.desk !== desks.active) setDesk(win.desk);
     if (win.minimized) restore(id);
     if (activeId === id && !win.minimized) {
       win.el.style.zIndex = ++zCounter;
@@ -206,6 +280,7 @@ export function createWindowManager(layer, taskbarLayer) {
       minHeight,
       resizable,
       minimized: false,
+      desk: desks.active,
       maximized: compact,
       compact,
       cleanup: null,
@@ -223,6 +298,7 @@ export function createWindowManager(layer, taskbarLayer) {
 
     windows.set(instanceId, win);
     layer.append(el);
+    paintDesks();
 
     /* --- focus ------------------------------------------------------- */
     el.addEventListener("pointerdown", () => focus(instanceId), { capture: true });
@@ -467,6 +543,12 @@ export function createWindowManager(layer, taskbarLayer) {
     open,
     relayout,
     close,
+    setDesk,
+    addDesk,
+    removeDesk,
+    moveToDesk,
+    deskInfo,
+    paintDesks,
     focus,
     minimize,
     restore,

@@ -15,6 +15,8 @@ import { createLauncher } from "./launcher.js";
 import { createQuickPanel, showAccountMenu, showPowerMenu } from "./quickpanel.js";
 import { createToasts } from "./notifications.js";
 import { createLockScreen } from "./lock.js";
+import { createDatePanel } from "./datepanel.js";
+import { createShortcuts } from "./shortcuts.js";
 import { showMenu } from "./menu.js";
 import { getAppDef, APPS } from "../apps/registry.js";
 import { setSoundEnabled, setVolume, sound } from "../core/sound.js";
@@ -59,6 +61,8 @@ export class Desktop {
     this.root.append(this.taskbar.el);
     this.launcher = createLauncher(this);
     this.quickPanel = createQuickPanel(this);
+    this.datePanel = createDatePanel(this);
+    this.shortcuts = createShortcuts(this);
     this.installedApps = await this.loadInstalledApps();
 
     setSoundEnabled(this.settings.sounds);
@@ -247,6 +251,46 @@ export class Desktop {
     this.launcher.toggle();
   }
 
+  showDatePanel() {
+    if (this.quickPanel.isOpen()) this.quickPanel.close();
+    this.datePanel.toggle();
+  }
+
+  showShortcuts() {
+    this.shortcuts.toggle();
+  }
+
+  showDeskMenu(event) {
+    const info = this.wm.deskInfo();
+    const items = [];
+    for (let index = 0; index < info.count; index++) {
+      items.push({
+        label: `Desk ${index + 1}`,
+        icon: index === info.active ? "check" : "layers",
+        onClick: () => this.wm.setDesk(index),
+      });
+    }
+    items.push({ separator: true });
+    items.push({ label: "New desk", icon: "plus", onClick: () => this.wm.addDesk() });
+    const active = this.wm.activeWindow();
+    if (active && info.count > 1) {
+      items.push({
+        label: "Send window to the next desk",
+        icon: "forward",
+        onClick: () => this.wm.moveToDesk(active.id, (info.active + 1) % info.count),
+      });
+    }
+    if (info.count > 1) {
+      items.push({
+        label: `Remove desk ${info.active + 1}`,
+        icon: "trash",
+        onClick: () => this.wm.removeDesk(),
+      });
+    }
+    const rect = event?.currentTarget?.getBoundingClientRect();
+    showMenu(rect ? rect.left : 80, rect ? rect.top - (items.length * 34 + 20) : 200, items);
+  }
+
   showQuickPanel() {
     this.quickPanel.toggle();
   }
@@ -274,6 +318,8 @@ export class Desktop {
       if (event.key === "Escape") {
         if (this.launcher.isOpen()) this.launcher.close();
         this.quickPanel.close();
+        this.datePanel.close();
+        this.shortcuts.close();
         return;
       }
 
@@ -293,6 +339,13 @@ export class Desktop {
         this.toggleLauncher();
         return;
       }
+      if (event.altKey && event.key === "F4") {
+        event.preventDefault();
+        const active = this.wm.activeWindow();
+        if (active) active.close();
+        else this.showPowerMenu();
+        return;
+      }
       if (event.altKey && event.key === "Tab") {
         event.preventDefault();
         const list = this.wm.list().filter((win) => !win.minimized);
@@ -301,6 +354,43 @@ export class Desktop {
         const index = list.findIndex((win) => win.id === active?.id);
         const next = list[(index + 1) % list.length];
         this.wm.focus(next.id);
+      }
+      if (meta && event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+        event.preventDefault();
+        const info = this.wm.deskInfo();
+        const step = event.key === "ArrowRight" ? 1 : -1;
+        const nextDesk = (info.active + step + info.count) % info.count;
+        if (event.shiftKey) {
+          const active = this.wm.activeWindow();
+          if (active) this.wm.moveToDesk(active.id, nextDesk);
+          this.wm.setDesk(nextDesk);
+        } else {
+          this.wm.setDesk(nextDesk);
+        }
+        return;
+      }
+      if (meta && event.altKey && /^[1-6]$/.test(event.key)) {
+        event.preventDefault();
+        const index = Number(event.key) - 1;
+        if (index < this.wm.deskInfo().count) this.wm.setDesk(index);
+        else while (this.wm.deskInfo().count <= index) this.wm.addDesk();
+        return;
+      }
+      if (meta && event.altKey && event.key.toLowerCase() === "n" && !typing) {
+        event.preventDefault();
+        const count = this.wm.addDesk();
+        this.wm.setDesk(count - 1);
+        return;
+      }
+      if (meta && event.altKey && event.key.toLowerCase() === "t") {
+        event.preventDefault();
+        this.openApp("terminal");
+        return;
+      }
+      if (meta && event.key === "/") {
+        event.preventDefault();
+        this.shortcuts.toggle();
+        return;
       }
       if (meta && event.key.toLowerCase() === "w" && !typing) {
         const active = this.wm.activeWindow();
@@ -314,6 +404,12 @@ export class Desktop {
   }
 
   bindDesktopMenu() {
+    this.root.addEventListener("pointerdown", (event) => {
+      if (event.target.closest(".window, .taskbar, .launcher, .quickpanel, .datepanel, .toast, .menu")) return;
+      this.quickPanel.close();
+      this.datePanel.close();
+    });
+
     this.root.addEventListener("contextmenu", (event) => {
       if (event.target.closest(".window, .taskbar, .launcher, .quickpanel, .toast")) return;
       event.preventDefault();
@@ -325,6 +421,8 @@ export class Desktop {
         { label: "Open files", icon: "files", onClick: () => this.openApp("files") },
         { separator: true },
         { label: "Minimise all windows", icon: "minimize", onClick: () => this.wm.minimizeAll() },
+        { separator: true },
+        { label: "Keyboard shortcuts", icon: "terminal", onClick: () => this.shortcuts.open() },
       ]);
     });
   }
@@ -415,6 +513,8 @@ export class Desktop {
     window.removeEventListener("keydown", this.onKey);
     this.wallpaper?.destroy();
     this.taskbar?.destroy();
+    this.datePanel?.close();
+    this.shortcuts?.close();
     clearInterval(this.clockTimer);
   }
 }

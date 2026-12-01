@@ -9,7 +9,20 @@ export function createToasts(host) {
   const root = h("div", { class: "toasts", role: "status", "aria-live": "polite" });
   host.append(root);
 
+  /* Everything that was ever shown stays in the notification centre, even
+     after the toast itself fades. */
+  const history = [];
+  const listeners = new Set();
+  const notifyHistory = () => {
+    for (const listener of listeners) listener(history);
+  };
+
   function push({ title, text = "", kind = "info", iconName = "info", duration = 4200, actions = [] } = {}) {
+    const entry = { id: `n-${Date.now().toString(36)}-${history.length}`, title, text, kind, iconName, at: Date.now() };
+    history.unshift(entry);
+    if (history.length > 40) history.length = 40;
+    notifyHistory();
+
     /* Do not disturb silences passive toasts but never errors. */
     if (kind !== "error" && getSettings().dnd) return { dismiss() {} };
     const toast = h(
@@ -64,6 +77,20 @@ export function createToasts(host) {
   }
 
   return {
+    history: () => [...history],
+    onHistory(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    clearHistory() {
+      history.length = 0;
+      notifyHistory();
+    },
+    dismissHistory(id) {
+      const index = history.findIndex((item) => item.id === id);
+      if (index >= 0) history.splice(index, 1);
+      notifyHistory();
+    },
     info: (title, text, extra = {}) => push({ title, text, kind: "info", iconName: "info", ...extra }),
     success: (title, text, extra = {}) => push({ title, text, kind: "success", iconName: "check", ...extra }),
     error: (title, text, extra = {}) => push({ title, text, kind: "error", iconName: "info", duration: 6500, ...extra }),

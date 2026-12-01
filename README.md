@@ -9,6 +9,11 @@ different engine wiring.
 
 ![Veltrion OS desktop](docs/desktop.png)
 
+<p>
+  <img src="docs/datepanel.png" alt="Calendar and notification centre" width="49%">
+  <img src="docs/shortcuts.png" alt="Keyboard shortcut sheet" width="49%">
+</p>
+
 ## Run it
 
 ```bash
@@ -132,8 +137,19 @@ Small screens are first-class: below 900px windows open as full-bleed sheets
 quick-settings panels become full-width sheets, the dock scrolls with a fade
 mask, and the setup wizard reflows to one column.
 
+**Desks.** Virtual workspaces live in the window manager: each window belongs to
+one, and switching desks parks the others instead of closing them. The shelf has
+a desk chip; `Ctrl+Alt+←/→` cycles, `Ctrl+Alt+1…6` jumps, `Ctrl+Alt+Shift+←/→`
+sends the focused window to the next desk and `Ctrl+Alt+N` creates one.
+
+**Calendar and notifications.** The clock on the shelf is its own target: it
+opens a month calendar with today marked plus a notification centre. Toasts fade
+on their own but stay in that list until you dismiss or clear them, so nothing
+important disappears while you are looking elsewhere.
+
 Keyboard: `Super` / `Ctrl+Space` launcher, `Alt+Tab` cycle, `Ctrl+W` close,
-`Ctrl+Alt+L` lock, `Ctrl+S` save and `Ctrl+Enter` run in Studio.
+`Alt+F4` close or power menu, `Ctrl+/` shortcut sheet, `Ctrl+Alt+L` lock,
+`Ctrl+Alt+T` terminal, `Ctrl+S` save and `Ctrl+Enter` run in Studio.
 
 ## How it fits together
 

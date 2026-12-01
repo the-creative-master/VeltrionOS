@@ -537,6 +537,46 @@ await checkAsync("single-file bundler leaves bare packages alone", async () => {
   if (!result.html.includes('"some-npm-package"')) throw new Error("bare import was mangled");
 });
 
+await checkAsync("desks park windows on other workspaces", async () => {
+  const { createWindowManager } = await import("../src/core/wm.js");
+  const layer = document.createElement("div");
+  document.body.append(layer);
+  const wm = createWindowManager(layer, layer);
+  wm.addDesk();
+  const first = wm.open({ key: "probe", title: "Probe", width: 320, height: 220 });
+  if (wm.deskInfo().count !== 2) throw new Error("desk was not added");
+  wm.setDesk(1);
+  if (!first.el.classList.contains("is-offdesk")) throw new Error("window stayed visible on the wrong desk");
+  wm.setDesk(0);
+  if (first.el.classList.contains("is-offdesk")) throw new Error("window did not come back with its desk");
+  wm.moveToDesk(first.id, 1);
+  if (first.desk !== 1) throw new Error("moveToDesk did not reassign the window");
+  wm.removeDesk(1);
+  if (wm.deskInfo().count !== 1 || first.desk !== 0) throw new Error("removeDesk left a dangling desk");
+  layer.remove();
+});
+
+await checkAsync("notification history survives toast dismissal", async () => {
+  const { createToasts } = await import("../src/shell/notifications.js");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const toasts = createToasts(host);
+  const seen = [];
+  const off = toasts.onHistory((list) => seen.push(list.length));
+  const handle = toasts.success("Saved", "noted");
+  if (toasts.history().length !== 1) throw new Error("history did not record the toast");
+  handle.dismiss();
+  if (toasts.history().length !== 1) throw new Error("history dropped on dismiss");
+  toasts.info("Second", "");
+  toasts.warn("Third", "");
+  if (toasts.history()[0].title !== "Third") throw new Error("history is not newest-first");
+  if (seen.at(-1) !== 3) throw new Error("history listener did not fire");
+  toasts.clearHistory();
+  if (toasts.history().length !== 0) throw new Error("clearHistory failed");
+  off();
+  host.remove();
+});
+
 /* ----------------------------------------------------------------- report --- */
 console.log("");
 for (const [status, name] of results) {
