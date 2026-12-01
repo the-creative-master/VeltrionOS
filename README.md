@@ -13,9 +13,56 @@ different engine wiring.
 
 ```bash
 npm install      # also vendors the proxy/runtime bundles into public/
-npm run dev      # http://localhost:5173
+npm run dev      # http://localhost:5173  (hot reload)
 npm run build    # static build in dist/
+npm start        # http://localhost:8080  (serve the build the way production does)
 npm run smoke    # headless jsdom smoke test (setup → desktop → apps → runtimes)
+```
+
+## Deploy
+
+Veltrion needs to **own the root of its origin**, on **HTTPS or localhost**. That
+is not a preference — the service worker registers with scope `/` and answers
+`/appfs/`, `/vfs/` and `/scram/`. A project page like
+`https://user.github.io/VeltrionOS/` is served from a subfolder, so the worker
+cannot claim `/`, its absolute paths resolve one directory too deep, and the OS
+boots into a shell whose apps and proxy silently fail. Use a Node host instead:
+
+```bash
+npm ci
+npm run build
+PORT=8080 npm start        # node server.mjs — no dependencies
+```
+
+`server.mjs` serves `dist/` with the pieces a browser OS needs: `application/wasm`
+for the runtimes, `Service-Worker-Allowed: /` on `sw.js`, revalidation for HTML
+and JS, immutable caching for hashed `/assets/*`, brotli/gzip, a SPA fallback for
+deep links, `GET`-only handling, path-traversal protection and `/__health` for
+platform health checks.
+
+**Docker**
+
+```bash
+docker build -t veltrion-os .
+docker run -p 8080:8080 veltrion-os
+```
+
+**Render / Railway / Fly** — point them at this repo. `render.yaml` is included;
+Railway and Fly detect the `Dockerfile`, or use `npm ci && npm run build` with
+start command `npm start`. Health check path: `/__health`.
+
+**A VPS** — run the unit in `deploy/veltrion.service` and put Caddy
+(`deploy/Caddyfile`) or nginx (`deploy/nginx.conf`) in front for TLS. Both sample
+configs assume the Node process on `127.0.0.1:8080`.
+
+**Static hosts** — Cloudflare Pages, Netlify and Vercel work *if* the site is at a
+domain or subdomain root (`veltrion.example.com`, not `example.com/veltrion`).
+GitHub Pages only works for a user site (`user.github.io`), never a project page.
+
+Verify a deployment the way CI would:
+
+```bash
+node scripts/verify-deploy.mjs https://your-host.example   # needs Chromium + puppeteer-core
 ```
 
 First launch plays a WebGL boot sequence, then the setup wizard asks for an

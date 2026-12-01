@@ -1,0 +1,13 @@
+# Render blueprint: a Node web service serving the built bundle.
+# https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: veltrion-os
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /__health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
