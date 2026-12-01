@@ -163,7 +163,7 @@ Keyboard: `Super` / `Ctrl+Space` launcher, `Alt+Tab` cycle, `Ctrl+W` close,
 - `src/core` — DOM helpers, icons, IndexedDB store, PBKDF2 accounts, VFS, window manager.
 - `src/shell` — desktop session: wallpaper, taskbar, launcher, quick settings, lock screen, toasts.
 - `src/apps` — every built-in app is a lazily loaded ES module; `src/apps/runtimes` holds the language backends.
-- `public/sw.js` — service worker: `/scram/service/*` (proxy), `/appfs/<id>/*` (installed apps), `/vfs/<path>` (raw files with correct MIME).
+- `public/sw.js` — service worker: `/scram/service/*` (proxy — it loads the scramjet config from IndexedDB before routing, because the message the controller posts only reaches the worker's own field, not the rewriter), `/appfs/<id>/*` (installed apps), `/vfs/<path>` (raw files with correct MIME).
 - `public/{scram,baremux,epoxy,pyodide,luau,fengari}` — vendored by `scripts/vendor.mjs`, kept out of the app bundle.
 
 Everything is local: no server, no accounts service. Data lives in IndexedDB,

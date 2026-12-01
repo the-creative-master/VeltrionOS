@@ -422,6 +422,29 @@ export function mount({ body, desktop, args, win }) {
   }
 
   /* --------------------------------------------------------- navigation --- */
+  function describeTrace(raw) {
+    const text = String(raw || "").replace(/^Message:\s*/i, "").trim();
+    if (/WebSocketConnectFailed|websocket did not open/i.test(text)) return "the relay refused the WebSocket connection";
+    if (/IncompleteMessage|connection closed before message completed/i.test(text)) return "the relay dropped the connection mid-response";
+    if (/ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED/i.test(text)) return "that domain could not be resolved";
+    if (/certificate|TLS|SSL handshake/i.test(text)) return "the TLS handshake failed";
+    return text.split("\n").filter(Boolean)[0]?.slice(0, 140) || "unknown proxy error";
+  }
+
+  /** True when the frame is showing Scramjet's error page; reports it once. */
+  function checkProxyError(tab) {
+    const frame = tab.frame;
+    const trace = frame?.contentDocument?.querySelector?.("#errorTrace")?.value;
+    if (!trace) return false;
+    if (tab.reportedTrace === trace) return true;
+    tab.reportedTrace = trace;
+    const why = describeTrace(trace);
+    statusText.textContent = `proxy error: ${why}`;
+    statusDot.style.color = "var(--danger)";
+    desktop.toasts.error("That page did not load", `${why} — pick another relay from the toolbar.`);
+    return true;
+  }
+
   async function navigate(target, tab = tabs.find((item) => item.id === activeId)) {
     if (!tab) tab = newTab();
     const url = normalizeTarget(target, searchEngine);
@@ -525,8 +548,15 @@ export function mount({ body, desktop, args, win }) {
           /* cross-origin while redirecting */
         }
         tab.loading = false;
-        statusText.textContent = "loaded";
-        statusDot.style.color = "var(--ok)";
+        /* Scramjet draws its own failure page and fills the reason in after its
+           scripts run, so check now and once more a beat later. */
+        if (!checkProxyError(tab)) {
+          statusText.textContent = "loaded";
+          statusDot.style.color = "var(--ok)";
+        }
+        setTimeout(() => {
+          if (tab.frame === frame && checkProxyError(tab)) statusDot.style.color = "var(--danger)";
+        }, 400);
       });
     }
 

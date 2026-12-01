@@ -26,9 +26,22 @@ applyTheme(getSettings());
 
 async function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return null;
+  /* A worker from an earlier visit still runs until it is replaced, so check for
+     a new sw.js on every boot and reload once when it takes over — otherwise a
+     proxy fix can sit unseen behind a cached worker. */
+  const hadController = Boolean(navigator.serviceWorker.controller);
   try {
-    const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+    const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
     await navigator.serviceWorker.ready;
+    registration.update().catch(() => {});
+    if (hadController) {
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (reloaded) return;
+        reloaded = true;
+        location.reload();
+      });
+    }
     return registration;
   } catch (error) {
     console.warn("Veltrion: service worker unavailable — proxy and app files disabled.", error);

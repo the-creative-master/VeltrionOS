@@ -656,6 +656,23 @@ await checkAsync("the browser can fail over between wisp relays", async () => {
   if (!/relayVerified/.test(source)) throw new Error("navigation never verifies the relay");
 });
 
+await checkAsync("the proxy worker applies scramjet's config before routing", async () => {
+  const source = readFileSync("public/sw.js", "utf8");
+  if (!/async function ensureScramjetConfig/.test(source)) throw new Error("no config bootstrap in sw.js");
+  if (!/delete scramjet\.config/.test(source))
+    throw new Error("sw.js trusts the message-posted config, which never reaches the rewriter");
+  const body = /if \(scramjet\.route\(event\)\)/.exec(source);
+  if (!body) throw new Error("sw.js does not route proxy requests");
+  const before = source.slice(0, body.index);
+  if (!/await ensureScramjetConfig\(\)/.test(before)) throw new Error("route() runs before the config is ready");
+});
+
+await checkAsync("the browser reports scramjet's error page instead of a blank frame", async () => {
+  const source = readFileSync("src/apps/browser.js", "utf8");
+  if (!/#errorTrace/.test(source)) throw new Error("proxy errors are not surfaced");
+  if (!/checkProxyError/.test(source)) throw new Error("no proxy error inspector");
+});
+
 /* ----------------------------------------------------------------- report --- */
 console.log("");
 for (const [status, name] of results) {

@@ -45,6 +45,11 @@ function ensureScramjetSchema() {
 }
 
 let scramjet = null;
+/* The page posts its config to the worker, but that path only assigns
+ * `worker.config` and leaves the module-global rewrite config unset, so every
+ * rewrite crashed on `prefix` and the frame stayed blank. Load from IndexedDB
+ * instead (the controller writes the same config there during init). */
+let scramjetConfigured = false;
 const scramjetReady = ensureScramjetSchema().then(() => {
   try {
     const ScramjetServiceWorker = $scramjetLoadWorker().ScramjetServiceWorker;
@@ -53,6 +58,25 @@ const scramjetReady = ensureScramjetSchema().then(() => {
     console.warn("Veltrion SW: scramjet unavailable", error);
   }
 });
+
+async function ensureScramjetConfig(maxWait = 5000) {
+  if (!scramjet || scramjetConfigured) return Boolean(scramjet);
+  const started = Date.now();
+  while (Date.now() - started < maxWait) {
+    delete scramjet.config;
+    try {
+      await scramjet.loadConfig();
+    } catch (error) {
+      console.warn("Veltrion SW: config load failed", error);
+    }
+    if (scramjet.config) {
+      scramjetConfigured = true;
+      return true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 120));
+  }
+  return false;
+}
 
 /* ------------------------------------------------------------------- vfs --- */
 function openVfs() {
@@ -337,8 +361,10 @@ self.addEventListener("fetch", (event) => {
     (async () => {
       await scramjetReady;
       if (!scramjet) return new Response("Proxy engine unavailable", { status: 503 });
+      if (!(await ensureScramjetConfig())) {
+        return new Response("The proxy is still starting — reload this tab in a moment.", { status: 503 });
+      }
       try {
-        await scramjet.loadConfig();
         if (scramjet.route(event)) return await scramjet.fetch(event);
       } catch (error) {
         console.warn("Veltrion SW: proxy failure", error);
