@@ -44,21 +44,23 @@ and JS, immutable caching for hashed `/assets/*`, brotli/gzip, a SPA fallback fo
 deep links, `GET`-only handling, path-traversal protection and `/__health` for
 platform health checks.
 
-**GitHub Pages (project site)** — the build learns its mount from `BASE_PATH`, so
-`https://user.github.io/VeltrionOS/` works: the worker registers at `/VeltrionOS/`
-and claims that scope, and every vendored runtime (`scram/`, `appfs/`, `pyodide/`,
-`luau/` …) and the proxy route move with it.
+**GitHub Pages (project site)** — Pages serves **`main` / root** here, so the
+workflow builds and commits the site straight back into `main`: `npm run build`
+emits `dist/`, the run copies it over the repository root (**entry `shell.html`**
+becomes the deployed `index.html`, which is why the dev entry is not called
+`index.html`), and the commit is published where Pages is already looking. No
+second branch and no Pages API call, so it works on repositories whose Pages
+settings cannot be changed through the API.
 
-`.github/workflows/pages.yml` handles both ways Pages can be served:
+```
+push to main → npm ci → BASE_PATH=/VeltrionOS/ npm run build → commit dist/ into main → Pages rebuilds
+```
 
-| Pages source | What the workflow does |
-| --- | --- |
-| **Deploy from a branch** → `gh-pages` / root | force-pushes the built site to `gh-pages` with `.nojekyll` |
-| **GitHub Actions** | uploads the same `dist/` as the Pages artifact |
-
-Switch the source under **Settings → Pages → Build and deployment** — either one
-works, and `workflow_dispatch` takes a `ref` input so any branch, tag or commit
-can be published without merging it first. Locally it is the same command:
+The site lands at `https://<user>.github.io/<repo>/` because the build learns its
+mount from `BASE_PATH`: the worker registers at `/VeltrionOS/`, and every
+vendored runtime (`scram/`, `appfs/`, `pyodide/`, `luau/` …) and the proxy route
+move with it. `workflow_dispatch` takes a `ref` input, so any branch, tag or
+commit can be published without merging it first. Locally:
 
 ```bash
 BASE_PATH=/VeltrionOS/ npm run build     # trailing slash, matches the repo name

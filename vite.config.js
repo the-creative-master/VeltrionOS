@@ -1,9 +1,38 @@
 import { defineConfig } from "vite";
+import { renameSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const entry = fileURLToPath(new URL("./shell.html", import.meta.url));
+
+/**
+ * The app's entry is `shell.html`, not `index.html`: the GitHub Pages deploy
+ * publishes the build into the repository root, so `index.html` belongs to the
+ * build. Dev still answers on `/`, and the build still ships `index.html`.
+ */
+function entryRename() {
+  return {
+    name: "veltrion-entry",
+    configureServer(server) {
+      server.middlewares.use((request, _response, next) => {
+        if (request.url === "/" || request.url === "/index.html") request.url = "/shell.html";
+        next();
+      });
+    },
+    closeBundle() {
+      try {
+        renameSync("dist/shell.html", "dist/index.html");
+      } catch {
+        /* nothing was emitted (a --watch build that has not written yet) */
+      }
+    },
+  };
+}
 
 export default defineConfig({
   /* "/" on our own origin, "/VeltrionOS/" for a GitHub Pages project site:
      `BASE_PATH` is set on the command line by the Pages workflow only. */
   base: process.env.BASE_PATH || "/",
+  plugins: [entryRename()],
   server: {
     host: "0.0.0.0",
     port: 5173,
@@ -20,6 +49,7 @@ export default defineConfig({
   build: {
     target: "esnext",
     chunkSizeWarningLimit: 2048,
+    rollupOptions: { input: entry },
   },
   optimizeDeps: {
     esbuildOptions: { target: "esnext" },
