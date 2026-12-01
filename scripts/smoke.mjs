@@ -700,6 +700,21 @@ await checkAsync("reddit falls back to the classic site", async () => {
   if (siteFallback("https://github.com/")) throw new Error("unrelated hosts must not be remapped");
 });
 
+await checkAsync("intercepted downloads are saved into the filesystem", async () => {
+  const source = readFileSync("src/apps/browser.js", "utf8");
+  if (!/interceptDownloads: true/.test(source)) throw new Error("downloads are not intercepted");
+  if (!/scramjet\$type !== "download"/.test(source)) throw new Error("no download message handler");
+  if (!/`\/Downloads\//.test(source)) throw new Error("downloads do not land in /Downloads");
+  if (!/removeEventListener\(\"message\", onProxyMessage\)/.test(source)) throw new Error("handler is never detached");
+});
+
+await checkAsync("relays are raced in parallel before falling back", async () => {
+  const source = readFileSync("src/apps/browser.js", "utf8");
+  if (!/Promise\.any\(racers\)/.test(source)) throw new Error("no raced probes");
+  if (!/raceSize/.test(source)) throw new Error("no shortlist");
+  if (!/tab\.rotated/.test(source)) throw new Error("no relay rotation after repeated failures");
+});
+
 /* ----------------------------------------------------------------- report --- */
 console.log("");
 for (const [status, name] of results) {

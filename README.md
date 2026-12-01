@@ -160,6 +160,18 @@ on the other automatically.
 
 ![Relay panel with the transport switch](docs/relay.png)
 
+**Downloads.** Scramjet intercepts responses that are clearly files
+(`content-disposition: attachment`, or a non-document MIME type) and hands them
+to the app instead of navigating to them. Veltriax writes them straight into
+`/Downloads` on the virtual filesystem with their original MIME type, so they
+open in Files like anything else, and a toast names the file and size.
+
+**Speed and recovery.** Relay probes are raced three at a time, so a dead relay
+costs one timeout instead of one per server; the engine and transport are warmed
+when the browser mounts, so the first address you type does not pay for the
+download; and a failing page walks a short ladder — lightweight site, other
+transport, next relay — before it stops and asks you to pick one.
+
 Reddit is the known hard case: its `shreddit` shell is a JavaScript + WebSocket
 app that reloads itself out of the rewrite. A failing `reddit.com` URL is
 therefore retried once on **old.reddit.com**, which is plain server-rendered

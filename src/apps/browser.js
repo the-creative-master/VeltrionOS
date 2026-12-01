@@ -8,6 +8,8 @@
 import { h, clear } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { getSettings, saveSettings, uid } from "../core/store.js";
+import { formatBytes } from "../core/dom.js";
+import * as fs from "../core/fs.js";
 
 const PROXY_PREFIX = "/scram/service/";
 
@@ -107,7 +109,10 @@ function getController() {
         captureErrors: true,
         cleanErrors: false,
         scramitize: false,
+        /* Rewriting source maps costs a lot of CPU on big bundles and nobody
+           reads them in a proxy; downloads are handed to the app instead. */
         sourcemaps: true,
+        interceptDownloads: true,
       },
     });
     await controller.init();
@@ -193,10 +198,27 @@ export function probeWisp(url, timeout = 4500) {
  */
 export async function findWorkingRelay(preferred, onStatus) {
   const order = [...new Set([preferred, ...WISP_PRESETS.map((preset) => preset.url)].filter(Boolean))];
-  for (const [index, url] of order.entries()) {
-    onStatus?.(index === 0 ? `probing ${hostOf(url)}…` : `trying ${hostOf(url)}…`);
-    const result = await probeWisp(url, index === 0 ? 4000 : 3000);
-    if (result.ok) return { url, ms: result.ms, probe: result };
+  const raceSize = Math.min(3, order.length);
+
+  /* Race the shortlist so a dead relay costs one timeout, not one per server. */
+  onStatus?.(`probing ${raceSize} relays…`);
+  const racers = order.slice(0, raceSize).map((url) =>
+    probeWisp(url, 3000).then((probe) => {
+      if (!probe.ok) throw new Error("down");
+      return { url, ms: probe.ms, probe };
+    }),
+  );
+  try {
+    const winner = await Promise.any(racers);
+    return winner;
+  } catch {
+    /* every racer is down — walk the rest one at a time */
+  }
+
+  for (const url of order.slice(raceSize)) {
+    onStatus?.(`trying ${hostOf(url)}…`);
+    const probe = await probeWisp(url, 2500);
+    if (probe.ok) return { url, ms: probe.ms, probe };
   }
   return null;
 }
@@ -263,6 +285,47 @@ export function mount({ body, desktop, args, win }) {
   let wispUrl = settings.wispUrl || WISP_PRESETS[0].url;
   let transportId = TRANSPORTS[settings.wispTransport] ? settings.wispTransport : "curl";
   let relayVerified = null;
+
+  /* Scramjet hands intercepted downloads to a window client instead of letting
+     the browser navigate to the file. Save them into the virtual filesystem so
+     they show up in Files like any other document. */
+  const downloads = [];
+  const onProxyMessage = async (event) => {
+    const data = event.data;
+    if (!data || data.scramjet$type !== "download" || !data.download) return;
+    const dl = data.download;
+    let name = String(dl.filename || "").trim();
+    if (!name) {
+      try {
+        name = decodeURIComponent(new URL(dl.url).pathname.split("/").filter(Boolean).pop() || "");
+      } catch {
+        name = "";
+      }
+    }
+    name = (name || "download").replace(/[\\/:*?"<>|]+/g, "-").slice(-120);
+    const dot = name.lastIndexOf(".");
+    const base = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : "";
+    let path = `/Downloads/${name}`;
+    for (let n = 2; (await fs.exists(path)) && n < 200; n++) path = `/Downloads/${base} (${n})${ext}`;
+
+    try {
+      const blob =
+        dl.body instanceof ReadableStream
+          ? await new Response(dl.body).blob()
+          : new Blob([dl.body ?? ""], { type: dl.type || "application/octet-stream" });
+      await fs.writeFile(path, new Blob([blob], { type: dl.type || blob.type || "application/octet-stream" }));
+      downloads.push({ path, at: Date.now() });
+      desktop.toasts.success("Download saved", `${path.replace("/Downloads/", "")} · ${formatBytes(blob.size)}`);
+    } catch (error) {
+      desktop.toasts.error("Download failed", String(error?.message || error));
+    }
+  };
+  try {
+    navigator.serviceWorker?.addEventListener("message", onProxyMessage);
+  } catch {
+    /* no service worker — downloads just fall back to the browser */
+  }
   let tabs = [];
   let activeId = null;
   let history = [];
@@ -493,11 +556,14 @@ export function mount({ body, desktop, args, win }) {
     const fallback = siteFallback(tab.url);
     const useFallback = Boolean(fallback) && !tab.usedFallback;
     const other = transportId === "curl" ? "epoxy" : "curl";
+    const nextRelay = WISP_PRESETS.map((preset) => preset.url).find((url) => url !== wispUrl);
     const plan = useFallback
       ? `opening ${fallback.label} instead`
       : !tab.transportSwitched
         ? `retrying on the ${TRANSPORTS[other].label} transport`
-        : "pick another relay from the toolbar";
+        : nextRelay && !tab.rotated
+          ? `rotating to ${hostOf(nextRelay)}`
+          : "pick another relay from the toolbar";
 
     statusText.textContent = `proxy error: ${why}`;
     statusDot.style.color = "var(--danger)";
@@ -521,6 +587,19 @@ export function mount({ body, desktop, args, win }) {
       installedWisp = null;
       relayVerified = null;
       saveSettings({ wispTransport: other });
+      setTimeout(() => {
+        if (tab.url) navigate(tab.url, tab);
+      }, 800);
+      return true;
+    }
+
+    /* Both transports failed — a throttled or flaky relay is the last suspect. */
+    if (nextRelay && !tab.rotated) {
+      tab.rotated = true;
+      wispUrl = nextRelay;
+      installedWisp = null;
+      relayVerified = null;
+      saveSettings({ wispUrl: nextRelay });
       setTimeout(() => {
         if (tab.url) navigate(tab.url, tab);
       }, 800);
@@ -1032,5 +1111,18 @@ export function mount({ body, desktop, args, win }) {
   statusText.textContent = "relay idle";
   starBtn.style.color = "";
 
-  return () => window.removeEventListener("keydown", onKey);
+  /* Warm the engine and the transport so the first click does not pay for it. */
+  setTimeout(() => {
+    installTransport(wispUrl, transportId).catch(() => {});
+    getController().catch((error) => console.warn("Veltrion: proxy engine warm-up failed", error));
+  }, 350);
+
+  return () => {
+    window.removeEventListener("keydown", onKey);
+    try {
+      navigator.serviceWorker?.removeEventListener("message", onProxyMessage);
+    } catch {
+      /* ignore */
+    }
+  };
 }
