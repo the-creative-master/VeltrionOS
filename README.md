@@ -84,7 +84,7 @@ and the profile comes back.
 | Code Studio | Write + run HTML, HTML/CSS/JS bundles, JavaScript, Node.js, Python (Pyodide), Lua 5.3 (fengari), Luau (wasm), TypeScript, Markdown — then publish as a desktop app. Opens in the language you asked for (the launcher and marketplace language cards pass it through) and remembers the last one |
 | Marketplace | Import any GitHub repo (`owner/repo`, `@branch`, `/subfolder`) as an app, flatten it to one file, or browse curated shelves — with a blunt warning that most repos are not runnable as shipped |
 | Terminal | `vsh`: ls/cd/cat/write/mkdir/rm/mv/cp/tree/open/apps/run/py/lua/install/theme/wallpaper/wisp/ps/kill/neofetch |
-| Veltriax | Scramjet 1.1 + bare-mux over any wisp relay, with a switchable TLS transport (libcurl.js by default, epoxy if you want speed), multi-tab, 13 relay presets, bookmarks, history, per-relay latency test and automatic relay failover |
+| Veltriax | Scramjet 1.1 + bare-mux over any wisp relay, with a switchable TLS transport (libcurl.js by default, epoxy if you want speed), multi-tab, 13 relay presets ordered by the community reliability list, bookmarks, history, per-relay latency test and automatic relay failover |
 | Settings | Theme accents, six procedural wallpapers, password, recovery key, backup/restore, danger zone |
 | Paint | Brush, eraser, line, rectangle, ellipse, flood fill and eyedropper; 12-swatch palette plus a colour picker, brush size, undo/redo, opens any picture from the FS and saves PNGs into `/Pictures` |
 | Others | Calculator (no `eval`), Text Editor, Task Manager, Media, About |
@@ -203,7 +203,7 @@ notice late) and recovers in two steps:
 1. retry the same URL on the **other transport**, since Reddit's edge is far
    more suspicious of libcurl's TLS fingerprint than of the browser's own;
 2. re-open the same path on a public **Reddit reader** (redlib), which does the
-   fetching from its own server — five instances, in order.
+   fetching from its own server — six instances, in order.
 
 Recovery is throttled to one action per tab every three seconds so a dead relay
 cannot turn it into a loop, and when the list runs out the browser stops and

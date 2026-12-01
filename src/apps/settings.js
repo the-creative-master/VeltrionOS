@@ -513,7 +513,7 @@ export function mount({ body, desktop, args }) {
       h(
         "div",
         { class: "card", style: { marginTop: "14px" } },
-        h("div", { class: "card-head" }, h("div", {}, h("h4", {}, "Wisp relay"), h("p", {}, "Recommended: Terbium. Self-host with wisp-js for privacy."))),
+        h("div", { class: "card-head" }, h("div", {}, h("h4", {}, "Wisp relay"), h("p", {}, "Presets are ordered by the community relay list (mages.io first). Self-host with wisp-js for privacy."))),
         list,
         h("div", { class: "row", style: { gap: "8px", marginTop: "12px" } }, custom, h("button", { class: "btn small", type: "button", onclick: async () => {
           const url = custom.value.trim();

@@ -15,19 +15,21 @@ import * as cookies from "../core/cookies.js";
 const PROXY_PREFIX = "/scram/service/";
 
 export const WISP_PRESETS = [
-  { label: "Terbium", url: "wss://wisp.terbiumon.top/wisp/", note: "recommended · fast" },
+  /* Ordered by the community-maintained NLGEP list: connecting percentage first,
+     then loading percentage. */
+  { label: "mages.io", url: "wss://mages.io/wisp/", note: "great loading" },
+  { label: "lichology", url: "wss://lichology.com/wisp/", note: "great loading" },
+  { label: "definitelyscience", url: "wss://definitelyscience.com/wisp/", note: "good loading" },
+  { label: "motor-cycle-part", url: "wss://motor-cycle-part.org/wisp/", note: "great loading" },
+  { label: "Terbium", url: "wss://wisp.terbiumon.top/wisp/", note: "community" },
   { label: "Mercury Workshop", url: "wss://wisp.mercurywork.shop/", note: "public demo · throttled" },
+  { label: "Anura", url: "wss://anura.pro/", note: "fair loading" },
   { label: "FreeWisp", url: "wss://wisp.freewisp.org/", note: "community" },
+  { label: "gointospace", url: "wss://gointospace.app/wisp/", note: "community" },
+  { label: "overcookedchicken", url: "wss://turbo.overcookedchicken.org/wisp/", note: "community" },
+  { label: "lrga.space", url: "wss://lrga.space/wisp/", note: "community" },
+  { label: "hyprproxy", url: "wss://hyprproxy.lrga.space/wisp/", note: "community" },
   { label: "WebMC", url: "wss://wisp.webmc.fun/wisp/", note: "community" },
-  { label: "mages.io", url: "wss://mages.io/wisp/", note: "community" },
-  { label: "definitelyscience", url: "wss://definitelyscience.com/wisp/", note: "community" },
-  { label: "lichology", url: "wss://lichology.com/wisp/", note: "community" },
-  { label: "fern.best", url: "wss://fern.best/wisp/", note: "community" },
-  { label: "phantom.lol", url: "wss://phantom.lol/wisp/", note: "community" },
-  { label: "daydreamx", url: "wss://daydreamx.pro/wisp/", note: "community" },
-  { label: "truffled", url: "wss://truffled.lol/wisp/", note: "community" },
-  { label: "invisiproxy", url: "wss://invisiproxy.com/wisp/", note: "community" },
-  { label: "lunaar", url: "wss://lunaar.org/wisp/", note: "community" },
 ];
 
 export const TRANSPORTS = {
@@ -101,11 +103,12 @@ async function enforceCookiePolicy() {
    relay is refused the page is re-opened on a public Reddit reader, which does
    the fetching from its own address. */
 const REDDIT_READERS = [
-  { url: "https://redlib.catsarch.com", label: "redlib.catsarch.com" },
+  { url: "https://redlib.privadency.com", label: "redlib.privadency.com" },
   { url: "https://safereddit.com", label: "safereddit.com" },
-  { url: "https://redlib.perennialte.ch", label: "redlib.perennialte.ch" },
+  { url: "https://redlib.freedit.eu", label: "redlib.freedit.eu" },
   { url: "https://l.opnxng.com", label: "l.opnxng.com" },
-  { url: "https://reddit.artemislena.eu", label: "reddit.artemislena.eu" },
+  { url: "https://red.artemislena.eu", label: "red.artemislena.eu" },
+  { url: "https://redlib.privacyredirect.com", label: "redlib.privacyredirect.com" },
 ];
 
 const BLOCK_MARKERS = [

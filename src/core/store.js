@@ -27,11 +27,11 @@ export const DEFAULT_SETTINGS = {
   showSeconds: false,
   use24h: true,
   dockAutoHide: false,
-  wispUrl: "wss://wisp.terbiumon.top/wisp/",
+  wispUrl: "wss://mages.io/wisp/",
   wispFallbacks: [
-    "wss://wisp.terbiumon.top/wisp/",
-    "wss://wisp.mercurywork.shop/",
-    "wss://wisp.freewisp.org/",
+    "wss://mages.io/wisp/",
+    "wss://lichology.com/wisp/",
+    "wss://definitelyscience.com/wisp/",
   ],
   wispAutoFailover: true,
   /* "curl" = libcurl.js (curl's HTTP stack, survives sites that reject epoxy's

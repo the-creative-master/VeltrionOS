@@ -757,6 +757,15 @@ await checkAsync("cookie jar groups, matches and clears per host", async () => {
   if (Object.keys(await jar.readJar()).length !== 0) throw new Error("clearAll left cookies");
 });
 
+await checkAsync("relay presets stay ordered and unique", async () => {
+  const { WISP_PRESETS } = await import("../src/apps/browser.js");
+  if (WISP_PRESETS.length < 10) throw new Error(`only ${WISP_PRESETS.length} presets`);
+  const urls = WISP_PRESETS.map((preset) => preset.url);
+  if (new Set(urls).size !== urls.length) throw new Error("duplicate relay preset");
+  if (!urls.every((url) => /^wss:\/\//.test(url))) throw new Error("a preset is not wss");
+  if (urls[0] !== "wss://mages.io/wisp/") throw new Error(`unexpected head relay: ${urls[0]}`);
+});
+
 await checkAsync("site preferences drive cookies and classic Reddit", async () => {
   const { siteKey, sitePref, setSitePref, siteFallback } = await import("../src/apps/browser.js");
   if (siteKey("www.reddit.com") !== "reddit.com" || siteKey("old.reddit.com") !== "reddit.com")
@@ -790,6 +799,7 @@ To continue, log in to your Reddit account or use your developer token`;
   if (!isRedditHost("old.reddit.com") || isRedditHost("notreddit.com")) throw new Error("reddit host test wrong");
   const read = readerUrl("https://old.reddit.com/r/webdev/?sort=new", 1);
   if (read !== "https://safereddit.com/r/webdev/?sort=new") throw new Error(`reader mapping wrong: ${read}`);
+  if (read.includes("catsarch")) throw new Error("catsarch is retired from the reader list");
 });
 
 /* ----------------------------------------------------------------- report --- */
