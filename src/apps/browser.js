@@ -209,6 +209,35 @@ function hostOf(url) {
   }
 }
 
+/**
+ * Some sites simply do not survive a proxy: Reddit's shreddit shell is a
+ * JS + WebSocket app that reloads itself out of the rewrite, while the classic
+ * site is plain server-rendered HTML. When such a host fails we retry once on
+ * the lightweight equivalent instead of showing an error page.
+ */
+const SITE_FALLBACKS = [
+  {
+    test: /^(www\.|new\.|m\.|np\.)?reddit\.com$/i,
+    host: "old.reddit.com",
+    label: "old Reddit",
+    why: "Reddit's app shell is JavaScript-heavy — the classic site is plain HTML and loads properly through the proxy.",
+  },
+];
+
+export function siteFallback(url) {
+  try {
+    const parsed = new URL(url);
+    const rule = SITE_FALLBACKS.find((item) => item.test.test(parsed.hostname));
+    if (!rule) return null;
+    const next = new URL(parsed.href);
+    next.hostname = rule.host;
+    if (next.href === parsed.href) return null;
+    return { url: next.href, label: rule.label, why: rule.why };
+  } catch {
+    return null;
+  }
+}
+
 function normalizeTarget(input, engine = "duckduckgo") {
   const value = String(input || "").trim();
   if (!value) return null;
@@ -426,7 +455,7 @@ export function mount({ body, desktop, args, win }) {
     const note = h(
       "div",
       { class: "hint", style: { maxWidth: "520px", textAlign: "center" } },
-      "Traffic is relayed through the selected wisp server by the built-in proxy engine. Some sites (banking, DRM video) will refuse to work — that is the proxy, not Veltrion.",
+      "Traffic is relayed through the selected wisp server by the built-in proxy engine. Some sites (banking, DRM video) will refuse to work, and Reddit's app shell is unreliable — the Reddit tile opens the classic site, which does.",
     );
 
     const home = h(
@@ -459,16 +488,35 @@ export function mount({ body, desktop, args, win }) {
     if (!trace) return false;
     if (tab.reportedTrace === trace) return true;
     tab.reportedTrace = trace;
+
     const why = describeTrace(trace);
+    const fallback = siteFallback(tab.url);
+    const useFallback = Boolean(fallback) && !tab.usedFallback;
+    const other = transportId === "curl" ? "epoxy" : "curl";
+    const plan = useFallback
+      ? `opening ${fallback.label} instead`
+      : !tab.transportSwitched
+        ? `retrying on the ${TRANSPORTS[other].label} transport`
+        : "pick another relay from the toolbar";
+
     statusText.textContent = `proxy error: ${why}`;
     statusDot.style.color = "var(--danger)";
-    const hint = transportId === "epoxy" ? "switching to curl" : "switching to epoxy";
-    desktop.toasts.error("That page did not load", `${why} — ${hint}.`);
-    /* One automatic retry on the other transport: HTTP/2 resets are an epoxy
+    desktop.toasts.error("That page did not load", `${why} — ${plan}.`);
+
+    /* Known-hard site? Retry once on its lightweight equivalent. */
+    if (useFallback) {
+      tab.usedFallback = true;
+      statusText.textContent = `retrying on ${fallback.label}…`;
+      setTimeout(() => {
+        if (tab.url) navigate(fallback.url, tab);
+      }, 700);
+      return true;
+    }
+
+    /* Otherwise retry once on the other transport: HTTP/2 resets are an epoxy
        problem, TLS oddities are a curl one. */
     if (!tab.transportSwitched) {
       tab.transportSwitched = true;
-      const other = transportId === "curl" ? "epoxy" : "curl";
       transportId = other;
       installedWisp = null;
       relayVerified = null;
@@ -479,6 +527,7 @@ export function mount({ body, desktop, args, win }) {
     }
     return true;
   }
+
 
   async function navigate(target, tab = tabs.find((item) => item.id === activeId)) {
     if (!tab) tab = newTab();

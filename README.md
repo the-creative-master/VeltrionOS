@@ -160,6 +160,14 @@ on the other automatically.
 
 ![Relay panel with the transport switch](docs/relay.png)
 
+Reddit is the known hard case: its `shreddit` shell is a JavaScript + WebSocket
+app that reloads itself out of the rewrite. A failing `reddit.com` URL is
+therefore retried once on **old.reddit.com**, which is plain server-rendered
+HTML — the failure toast says what it is doing, and the Reddit tile on the new
+tab page points there from the start. If both the lightweight site and the
+second transport fail, the browser stops retrying and asks for another relay
+instead of looping.
+
 **Calendar and notifications.** The clock on the shelf is its own target: it
 opens a month calendar with today marked plus a notification centre. Toasts fade
 on their own but stay in that list until you dismiss or clear them, so nothing

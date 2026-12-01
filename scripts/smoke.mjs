@@ -691,6 +691,15 @@ await checkAsync("the vendored curl transport normalises header shapes", async (
   if (bundle.size < 500_000) throw new Error(`vendored transport looks wrong (${bundle.size} bytes)`);
 });
 
+await checkAsync("reddit falls back to the classic site", async () => {
+  const { siteFallback } = await import("../src/apps/browser.js");
+  const mapped = siteFallback("https://www.reddit.com/r/webdev/");
+  if (!mapped) throw new Error("reddit was not remapped");
+  if (mapped.url !== "https://old.reddit.com/r/webdev/") throw new Error(mapped.url);
+  if (siteFallback("https://old.reddit.com/r/webdev/")) throw new Error("old reddit should pass through");
+  if (siteFallback("https://github.com/")) throw new Error("unrelated hosts must not be remapped");
+});
+
 /* ----------------------------------------------------------------- report --- */
 console.log("");
 for (const [status, name] of results) {
