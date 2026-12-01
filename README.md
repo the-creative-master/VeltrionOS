@@ -34,6 +34,20 @@ and the profile comes back.
 | Settings | Theme accents, six procedural wallpapers, password, recovery key, backup/restore, danger zone |
 | Others | Calculator (no `eval`), Text Editor, Task Manager, Media, About |
 
+### Imported repos run as real sites
+
+An imported repo is not flattened to its entry page. The whole tree is written
+to `/apps/<id>/` with its folders intact and served by the service worker from
+`/appfs/<id>/…`, so relative `src`/`href`, ES module imports, `fetch()` and
+`url()` in stylesheets all resolve next to the page they belong to. Entry
+detection prefers a root `index.html`, then `dist/`, `build/`, `public/`, `www/`
+and `src/`, follows `package.json` for Node apps, and the install card warns
+before you commit when the chosen page is a bundler shell or points at files the
+snapshot does not contain. Root-absolute URLs (`/style.css`, `fetch("/data.json")`)
+are rebased onto the app prefix, and if a service worker is unavailable the host
+inlines the app's own CSS/JS/images into one document instead of showing a
+blank frame.
+
 Small screens are first-class: below 900px windows open as full-bleed sheets
 (no drag/resize), app sidebars collapse into scrollable strips, the launch and
 quick-settings panels become full-width sheets, the dock scrolls with a fade

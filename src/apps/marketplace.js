@@ -5,7 +5,7 @@
 import { h, clear, formatBytes, relativeTime } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { LANGUAGES } from "./runtimes/index.js";
-import { CURATED, detectEntry, downloadRepo, parseRepoInput, searchRepos } from "./marketplace/github.js";
+import { CURATED, analyzeEntry, detectEntry, downloadRepo, parseRepoInput, searchRepos } from "./marketplace/github.js";
 import { installApp, listApps, readAppFiles, uninstallApp } from "./marketplace/install.js";
 import { showMenu } from "../shell/menu.js";
 
@@ -124,6 +124,24 @@ export function mount({ body, desktop, args }) {
             .map((path) => h("option", { value: path, selected: path === detected.entry }, path)),
         );
 
+        /* Notes about what the chosen entry still needs (bundler output,
+           assets missing from the snapshot). Recomputed when the entry changes. */
+        const entryNotes = h("div", { class: "stack", style: { gap: "4px" } });
+        const analysisFor = (entry) => analyzeEntry(files, entry);
+        const refreshNotes = () => {
+          const { baseDir, warnings } = analysisFor(entrySelect.value || detected.entry);
+          entryNotes.replaceChildren(
+            ...warnings.map((text) =>
+              h("div", { class: "hint warn" }, icon("info"), h("span", {}, text)),
+            ),
+            baseDir
+              ? h("div", { class: "hint" }, icon("folder"), h("span", {}, `Served from /${baseDir}/ — sibling files resolve next to it.`))
+              : null,
+          );
+        };
+        entrySelect.addEventListener("change", refreshNotes);
+        refreshNotes();
+
         const installBtn = h(
           "button",
           { class: "btn primary", type: "button" },
@@ -141,6 +159,7 @@ export function mount({ body, desktop, args }) {
               language: langSelect.value,
               files,
               entry: entrySelect.value || detected.entry,
+              ...analysisFor(entrySelect.value || detected.entry),
               description: meta.description || `Imported from ${meta.fullName}`,
               color: languageColor(langSelect.value),
               icon: languageIcon(langSelect.value),
@@ -191,6 +210,7 @@ export function mount({ body, desktop, args }) {
                 h("div", { class: "field grow" }, h("label", {}, "Runtime"), langSelect),
                 h("div", { class: "field grow" }, h("label", {}, "Entry file"), entrySelect),
               ),
+              entryNotes,
               h(
                 "div",
                 { class: "hint" },

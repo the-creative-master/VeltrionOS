@@ -49,10 +49,16 @@ export async function searchRepos(query, { sort = "stars", perPage = 12 } = {}) 
   return data.items || [];
 }
 
-const TEXT_EXT = /\.(html?|css|js|mjs|cjs|jsx|ts|tsx|json|md|txt|py|lua|luau|svg|xml|yml|yaml|csv|toml|cfg|ini|sh|glsl|frag|vert)$/i;
+const TEXT_EXT = /\.(html?|css|js|mjs|cjs|jsx|ts|tsx|json|map|md|txt|py|lua|luau|svg|xml|yml|yaml|csv|toml|cfg|ini|sh|glsl|frag|vert|webmanifest)$/i;
+const BINARY_EXT = /\.(png|jpe?g|gif|webp|avif|bmp|ico|woff2?|ttf|otf|eot|mp3|wav|ogg|oga|m4a|mp4|webm|mov|pdf|zip|gz|tar|wasm|glb|gltf|fbx|obj|psd|blend|ttc)$/i;
 
 export function isTextPath(path) {
+  if (BINARY_EXT.test(path)) return false;
   return TEXT_EXT.test(path);
+}
+
+export function isBinaryPath(path) {
+  return BINARY_EXT.test(path);
 }
 
 async function fetchRaw(owner, repo, ref, path) {
@@ -87,7 +93,24 @@ export async function downloadRepo({
   let candidates = tree.filter((node) => node.path.startsWith(prefix));
   if (!candidates.length) throw new Error(`No files under “${subpath}” in ${owner}/${repo}`);
 
-  candidates = candidates.sort((a, b) => a.size - b.size);
+  /* Smallest-first keeps the byte budget healthy but buries the files the app
+     needs, so rank by kind first: markup/styles/scripts, then data and images. */
+  const weight = (path) => {
+    const ext = path.split(".").pop().toLowerCase();
+    if (/^html?$/.test(ext)) return 0;
+    if (/^(css|js|mjs|cjs|jsx|ts|tsx)$/.test(ext)) return 1;
+    if (/^(json|webmanifest|map)$/.test(ext)) return 2;
+    if (/^(svg|woff2?|ttf|otf)$/.test(ext)) return 3;
+    if (/^(png|jpe?g|gif|webp|avif|ico)$/.test(ext)) return 4;
+    return 5;
+  };
+  candidates = candidates.sort((a, b) => {
+    const byKind = weight(a.path) - weight(b.path);
+    if (byKind !== 0) return byKind;
+    const byDepth = a.path.split("/").length - b.path.split("/").length;
+    if (byDepth !== 0) return byDepth;
+    return (a.size || 0) - (b.size || 0);
+  });
   let total = 0;
   const chosen = [];
   for (const node of candidates) {
@@ -111,7 +134,9 @@ export async function downloadRepo({
     });
     try {
       const response = await fetchRaw(owner, repo, branch, node.path);
-      if (isTextPath(relative) || (node.size || 0) < 64 * 1024) {
+      if (isBinaryPath(relative)) {
+        files[relative] = await response.blob();
+      } else if (isTextPath(relative) || (node.size || 0) < 64 * 1024) {
         files[relative] = await response.text();
       } else {
         files[relative] = await response.blob();
@@ -139,39 +164,125 @@ export async function downloadRepo({
   };
 }
 
-/** Pick the most likely entry point for an imported tree. */
+/** Directory part of a repo-relative path ("" for the root). */
+export function dirOf(path) {
+  const index = String(path || "").lastIndexOf("/");
+  return index <= 0 ? "" : path.slice(0, index);
+}
+
+const ENTRY_PREFERENCE = [
+  /^index\.html?$/i,
+  /^(dist|build|out|public|www|site)\/index\.html?$/i,
+  /^(src|app)\/index\.html?$/i,
+];
+
+/** A page that only mounts a framework root and loads a bundler entry. */
+const BUILD_SHELL = /<div[^>]+id=["'](root|app|__next|__nuxt)["'][^>]*>\s*<\/div>/i;
+const BUNDLER_SRC = /<script[^>]+type=["']module["'][^>]+src=["'][^"']*\/src\/[^"']+\.(t|j)sx?["']/i;
+
+/**
+ * Pick the most likely entry point and describe what it needs.
+ * @returns {{entry: string, language: string, baseDir: string, warnings: string[]}}
+ */
 export function detectEntry(files) {
   const names = Object.keys(files);
   const htmlFiles = names.filter((name) => /\.html?$/i.test(name));
-  const pick =
-    htmlFiles.find((name) => /^index\.html?$/i.test(name)) ||
-    htmlFiles.find((name) => /(^|\/)index\.html?$/i.test(name)) ||
-    htmlFiles.sort((a, b) => a.split("/").length - b.split("/").length)[0];
 
-  if (pick) return { entry: pick, language: "html" };
+  const scoreHtml = (name) => {
+    for (let i = 0; i < ENTRY_PREFERENCE.length; i++) {
+      if (ENTRY_PREFERENCE[i].test(name)) return i;
+    }
+    return ENTRY_PREFERENCE.length + name.split("/").length;
+  };
+  const sortedHtml = [...htmlFiles].sort((a, b) => scoreHtml(a) - scoreHtml(b));
+  const pick = sortedHtml[0];
 
-  const py = names.find((name) => /\.py$/i.test(name));
-  if (py) return { entry: py, language: "python" };
-
-  const luau = names.find((name) => /\.luau$/i.test(name));
-  if (luau) return { entry: luau, language: "luau" };
-
-  const lua = names.find((name) => /\.lua$/i.test(name));
-  if (lua) return { entry: lua, language: "lua" };
-
-  const md = names.find((name) => /readme\.md$/i.test(name));
-  if (md) return { entry: md, language: "markdown" };
-
-  if (names.includes("package.json")) {
-    const js = names.find((name) => /(^|\/)(index|main|app)\.(js|mjs|cjs)$/i.test(name));
-    return { entry: js || names.find((name) => /\.js$/i.test(name)), language: "node" };
+  if (pick) {
+    const result = { entry: pick, language: "html", baseDir: dirOf(pick), warnings: [] };
+    return { ...result, ...analyzeEntry(files, pick) };
   }
 
-  const js = names.find((name) => /\.js$/i.test(name));
-  if (js) return { entry: js, language: "js" };
+  const byExt = (pattern) => names.filter((name) => pattern.test(name)).sort((a, b) => a.length - b.length)[0];
+  const py = byExt(/\.py$/i);
+  if (py) return { entry: py, language: "python", baseDir: dirOf(py), warnings: [] };
 
-  return { entry: names[0], language: "markdown" };
+  const luau = byExt(/\.luau$/i);
+  if (luau) return { entry: luau, language: "luau", baseDir: dirOf(luau), warnings: [] };
+
+  const lua = byExt(/\.lua$/i);
+  if (lua) return { entry: lua, language: "lua", baseDir: dirOf(lua), warnings: [] };
+
+  const md = names.find((name) => /readme\.md$/i.test(name));
+  if (md) return { entry: md, language: "markdown", baseDir: dirOf(md), warnings: [] };
+
+  const pkg = files["package.json"];
+  if (pkg) {
+    let main = null;
+    try {
+      const parsed = typeof pkg === "string" ? JSON.parse(pkg) : null;
+      main = parsed?.main || parsed?.browser || parsed?.module || null;
+    } catch {
+      /* ignore */
+    }
+    const resolved = main && names.includes(main.replace(/^\.\//, "")) ? main.replace(/^\.\//, "") : null;
+    const js = resolved || byExt(/(^|\/)(index|main|app|cli)\.(js|mjs|cjs)$/i) || byExt(/\.js$/i);
+    if (js) {
+      return {
+        entry: js,
+        language: "node",
+        baseDir: dirOf(js),
+        warnings: ["Node app: runs in the Veltrion worker shim (no npm install, no native modules)."],
+      };
+    }
+  }
+
+  const js = byExt(/\.js$/i);
+  if (js) return { entry: js, language: "js", baseDir: dirOf(js), warnings: [] };
+
+  return { entry: names[0], language: "markdown", baseDir: dirOf(names[0]), warnings: [] };
 }
+
+/**
+ * Look at the chosen entry and report anything that would stop it booting:
+ * a bundler-only shell, references to files that were not downloaded, etc.
+ */
+export function analyzeEntry(files, entry) {
+  const warnings = [];
+  const html = files[entry];
+  const baseDir = dirOf(entry);
+  if (typeof html !== "string") return { baseDir, warnings };
+
+  if (BUILD_SHELL.test(html) && BUNDLER_SRC.test(html)) {
+    warnings.push("This page is a bundler shell (Vite/React/Next): the shipped sources need a build step, so it may render blank.");
+  }
+
+  /* Every src/href the page asks for, resolved against the entry's folder. */
+  const refs = new Set();
+  const attr = /(?:src|href)\s*=\s*["']([^"'#?]+)["']/gi;
+  let match;
+  while ((match = attr.exec(html))) {
+    const value = match[1].trim();
+    if (!value || /^(https?:|data:|blob:|mailto:|javascript:|\/\/|#)/i.test(value)) continue;
+    refs.add(value.replace(/^\.\//, ""));
+  }
+
+  const missing = [];
+  for (const ref of refs) {
+    if (/\.(html?|css|js|mjs|json|png|jpe?g|svg|webp|gif|ico|woff2?)$/i.test(ref) === false) continue;
+    const candidates = [
+      ref.startsWith("/") ? ref.slice(1) : `${baseDir ? `${baseDir}/` : ""}${ref}`,
+      `${baseDir ? `${baseDir}/` : ""}${ref}`,
+    ].map((path) => path.replace(/^\.\//, ""));
+    if (!candidates.some((path) => path in files)) missing.push(ref);
+  }
+  if (missing.length) {
+    const list = missing.slice(0, 3).join(", ");
+    warnings.push(`Entry refers to ${missing.length} file(s) that are not in the repo snapshot: ${list}${missing.length > 3 ? "…" : ""}.`);
+  }
+
+  return { baseDir, warnings };
+}
+
 
 /** Curated discovery shelves — small, self-contained, browser-friendly repos. */
 export const CURATED = [

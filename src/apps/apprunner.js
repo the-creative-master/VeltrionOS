@@ -7,9 +7,106 @@ import { h, clear } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { createFrame } from "./runtimes/html.js";
 import { runSource } from "./runtimes/index.js";
-import { readAppFiles } from "./marketplace/install.js";
+import { readAppFiles, walkAppFiles } from "./marketplace/install.js";
 import * as fs from "../core/fs.js";
 import { getAccount } from "../core/store.js";
+
+const MIME_BY_EXT = {
+  css: "text/css",
+  js: "text/javascript",
+  mjs: "text/javascript",
+  json: "application/json",
+  svg: "image/svg+xml",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  ico: "image/x-icon",
+  woff2: "font/woff2",
+  woff: "font/woff",
+  ttf: "font/ttf",
+  otf: "font/otf",
+  wasm: "application/wasm",
+  txt: "text/plain",
+};
+
+function dataUrl(record, path) {
+  const ext = String(path).toLowerCase().split(".").pop();
+  const type = MIME_BY_EXT[ext] || "application/octet-stream";
+  if (typeof record.content === "string" && /^(text\/|application\/(json|javascript|xml)|image\/svg)/.test(type)) {
+    return `data:${type};charset=utf-8,${encodeURIComponent(record.content)}`;
+  }
+  return null;
+}
+
+/**
+ * Build a single self-contained document from an installed app: every relative
+ * reference is swapped for an inline <style>/<script> or a data URL. Used when
+ * there is no service worker to serve /appfs/.
+ */
+async function inlineApp(record) {
+  const files = await walkAppFiles(record.id);
+  const byPath = new Map(files.map((file) => [file.relative, file]));
+  const entry = record.entry;
+  const dir = entry.includes("/") ? entry.slice(0, entry.lastIndexOf("/")) : "";
+
+  const resolve = (ref) => {
+    let clean = String(ref).trim();
+    if (!clean || /^(https?:|data:|blob:|mailto:|javascript:|\/\/|#)/i.test(clean)) return null;
+    clean = clean.split("#")[0].split("?")[0];
+    const base = clean.startsWith("/") ? "" : dir ? `${dir}/` : "";
+    const parts = `${base}${clean.replace(/^\//, "")}`.split("/");
+    const stack = [];
+    for (const part of parts) {
+      if (!part || part === ".") continue;
+      if (part === "..") stack.pop();
+      else stack.push(part);
+    }
+    return stack.join("/");
+  };
+
+  const html = (await fs.readText(`/apps/${record.id}/${entry}`)) || "";
+  let doc = html;
+
+  /* Stylesheets → inline <style> */
+  doc = doc.replace(/<link[^>]+rel=["']stylesheet["'][^>]*>/gi, (tag) => {
+    const href = /href\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
+    const target = href ? byPath.get(resolve(href)) : null;
+    if (!target?.content) return tag;
+    return `<style data-from="${href}">${target.content}</style>`;
+  });
+
+  /* Classic scripts → inline <script>; module scripts → data URL */
+  doc = doc.replace(/<script([^>]*)\ssrc=["']([^"']+)["']([^>]*)>\s*<\/script>/gi, (tag, before, src, after) => {
+    const target = byPath.get(resolve(src));
+    if (!target) return tag;
+    if (/\stype=["']module["']/i.test(before + after)) {
+      const url = dataUrl(target, src);
+      return url ? `<script type="module" src="${url}"></script>` : tag;
+    }
+    if (typeof target.content === "string") return `<script${before}${after}>\n${target.content}\n</script>`;
+    return tag;
+  });
+
+  /* Everything else (images, media, fonts in CSS) → data URLs */
+  doc = doc.replace(/(\s(?:src|href|poster)\s*=\s*)(["'])([^"']*)\2/gi, (whole, lead, quote, value) => {
+    const key = resolve(value);
+    const target = key ? byPath.get(key) : null;
+    if (!target) return whole;
+    const url = dataUrl(target, value);
+    return url ? `${lead}${quote}${url}${quote}` : whole;
+  });
+
+  doc = doc.replace(/url\(\s*(['"]?)(\.?\/?[^)'":]+)\1\s*\)/gi, (whole, quote, value) => {
+    const key = resolve(value);
+    const target = key ? byPath.get(key) : null;
+    const url = target ? dataUrl(target, value) : null;
+    return url ? `url(${quote}${url}${quote})` : whole;
+  });
+
+  return doc;
+}
 
 export async function mount({ body, app, desktop, win }) {
   const record = app;
@@ -31,6 +128,14 @@ export async function mount({ body, app, desktop, win }) {
           { href: record.source.url, target: "_blank", rel: "noreferrer", class: "chip", style: { textDecoration: "none" } },
           icon("github"),
           `${record.source.owner}/${record.source.repo}`,
+        )
+      : null,
+    record.warnings?.length
+      ? h(
+          "span",
+          { class: "chip warn", title: record.warnings.join("\n") },
+          icon("info"),
+          `${record.warnings.length} note${record.warnings.length > 1 ? "s" : ""}`,
         )
       : null,
     h("div", { class: "spacer" }),
@@ -104,11 +209,32 @@ export async function mount({ body, app, desktop, win }) {
     stopBtn.style.display = "";
   }
 
+  /** Resolve once a service worker can answer /appfs/ requests for us. */
+  async function serviceWorkerReady() {
+    if (!("serviceWorker" in navigator)) return false;
+    try {
+      await Promise.race([navigator.serviceWorker.ready, new Promise((resolve) => setTimeout(resolve, 2500))]);
+    } catch {
+      return false;
+    }
+    return Boolean(navigator.serviceWorker.controller);
+  }
+
   async function loadWeb() {
     status.firstChild.textContent = `serving /apps/${record.id}`;
     frame?.remove();
-    const src = `/appfs/${record.id}/${record.entry.split("/").map(encodeURIComponent).join("/")}`;
-    frame = createFrame({ src, title: record.name });
+
+    if (await serviceWorkerReady()) {
+      const src = `/appfs/${record.id}/${record.entry.split("/").map(encodeURIComponent).join("/")}`;
+      frame = createFrame({ src, title: record.name, sameOrigin: true });
+    } else {
+      /* No service worker (private mode, file://, first paint): inline the app
+         into one document so CSS/JS/images still line up. */
+      const doc = await inlineApp(record);
+      frame = createFrame({ srcdoc: doc, title: record.name, sameOrigin: true });
+      status.firstChild.textContent = `${record.entry} · inlined (no service worker)`;
+    }
+
     frame.style.background = "#fff";
     content.append(frame);
     runBtn.style.display = "none";

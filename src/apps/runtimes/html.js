@@ -15,10 +15,13 @@ export function vfsUrl(path) {
   return `/vfs${fs.normalize(path)}`;
 }
 
-export function createFrame({ src, srcdoc, title = "Preview" }) {
+export function createFrame({ src, srcdoc, title = "Preview", sameOrigin = false }) {
   const frame = h("iframe", {
     class: "iframe-preview",
-    sandbox: SANDBOX,
+    /* Installed apps are served from /appfs/ by the service worker, and a
+       service worker cannot reach an opaque-origin frame — so app documents
+       keep same-origin access while still being script-sandboxed. */
+    sandbox: sameOrigin ? `${SANDBOX} allow-same-origin` : SANDBOX,
     title,
     referrerpolicy: "no-referrer",
   });

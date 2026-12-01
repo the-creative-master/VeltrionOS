@@ -23,7 +23,7 @@ export function slugify(name) {
  * @param {Record<string, string|Blob>} opts.files
  * @param {string} opts.entry
  */
-export async function installApp({ desktop, name, language, files, entry, icon, color, glyph, source, description }) {
+export async function installApp({ desktop, name, language, files, entry, icon, color, glyph, source, description, baseDir, warnings }) {
   const id = `${slugify(name)}-${uid("").slice(1)}`;
   const root = `/apps/${id}`;
 
@@ -40,6 +40,8 @@ export async function installApp({ desktop, name, language, files, entry, icon, 
     name,
     language,
     entry: entry || "index.html",
+    baseDir: baseDir ?? (entry && entry.includes("/") ? entry.slice(0, entry.lastIndexOf("/")) : ""),
+    warnings: warnings || [],
     icon: icon || "cube",
     glyph: glyph || name.slice(0, 1).toUpperCase(),
     color: color || colorFor(name),
@@ -65,13 +67,31 @@ export async function uninstallApp(desktop, id) {
   await desktop?.refreshInstalled?.();
 }
 
+/** Every file under an app, keyed by its path relative to the app root. */
+export async function walkAppFiles(id) {
+  const root = `/apps/${id}`;
+  const out = [];
+  if (!(await fs.exists(root))) return out;
+
+  async function walk(dir) {
+    const children = await fs.list(dir);
+    for (const child of children) {
+      if (child.type === "dir") {
+        await walk(child.path);
+      } else {
+        out.push({ ...child, relative: child.path.slice(root.length + 1) });
+      }
+    }
+  }
+
+  await walk(root);
+  return out;
+}
+
 export async function readAppFiles(id) {
   const files = {};
-  if (!(await fs.exists(`/apps/${id}`))) return files;
-  const all = await fs.list(`/apps/${id}`);
-  for (const record of all) {
-    if (record.type !== "file") continue;
-    files[record.name] = record.content ?? (record.blob ? await record.blob.text() : "");
+  for (const record of await walkAppFiles(id)) {
+    files[record.relative] = record.content ?? (record.blob ? await record.blob.text() : "");
   }
   return files;
 }
@@ -79,11 +99,9 @@ export async function readAppFiles(id) {
 /** Used by the Node runtime to give scripts a filesystem snapshot. */
 export async function snapshotForApp(id) {
   const files = await readAppFiles(id);
-  const tree = await fs.list(`/apps/${id}`);
-  const out = {};
-  for (const record of tree) {
-    if (record.type !== "file") continue;
-    out[record.path] = record.content ?? "";
+  const tree = {};
+  for (const record of await walkAppFiles(id)) {
+    tree[record.path] = record.content ?? (record.blob ? await record.blob.text() : "");
   }
-  return { files, tree: out };
+  return { files, tree };
 }
