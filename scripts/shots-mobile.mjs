@@ -111,7 +111,7 @@ await page.waitForSelector(".desktop", { timeout: 30000 });
 await sleep(1800);
 await shot("09-desktop");
 
-await page.evaluate(() => document.querySelector(".taskbar-home")?.click());
+await page.evaluate(() => document.querySelector(".shelf-launcher")?.click());
 await sleep(900);
 await shot("10-launcher");
 await page.keyboard.press("Escape");

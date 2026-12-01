@@ -1501,3 +1501,47 @@
   color: #d7dbf8;
   white-space: pre-wrap;
 }
+
+/* --------------------------------------------------------------- notices --- */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--warn, #f5c76a) 26%, transparent);
+  background: color-mix(in srgb, var(--warn, #f5c76a) 9%, transparent);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.notice > svg {
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  color: var(--warn, #f5c76a);
+}
+
+.notice b {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--warn, #f5c76a);
+}
+
+.notice p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.notice code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.07);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11.5px;
+}

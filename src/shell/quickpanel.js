@@ -39,7 +39,7 @@ export function createQuickPanel(desktop) {
       h(
         "button",
         {
-          class: `qp-toggle${on ? " on" : ""}`,
+          class: `qp-tile${on ? " on" : ""}`,
           type: "button",
           "aria-pressed": String(on),
           onclick: (event) => {
@@ -75,25 +75,27 @@ export function createQuickPanel(desktop) {
       { class: "quickpanel rim", role: "dialog", "aria-label": "Quick settings" },
       h(
         "div",
-        { class: "row between" },
+        { class: "qp-head" },
+        h(
+          "span",
+          { class: "qp-avatar", style: { "--avatar-hue": String(desktop.account?.avatar?.hue ?? 280) } },
+          desktop.account?.avatar?.glyph || "V",
+        ),
         h(
           "div",
-          {},
-          h("div", { style: { fontSize: "13px", fontWeight: 650 } }, desktop.account?.displayName || "Veltrion"),
+          { class: "qp-identity" },
+          h("b", {}, desktop.account?.displayName || "Veltrion"),
           h(
-            "div",
-            { class: "hint" },
-            `${desktop.wispState?.connected ? "Proxy online" : "Proxy idle"} · ${navigator.onLine ? "Network up" : "Offline"}`,
+            "span",
+            { class: "qp-sub", title: navigator.onLine ? "Network up" : "Offline" },
+            `${navigator.onLine ? "Connected" : "No network"} · ${desktop.wispState?.connected ? "proxy online" : "proxy idle"}`,
           ),
         ),
-        h("button", { class: "icon-btn", type: "button", "aria-label": "Close", onclick: close }, icon("close")),
+        h("button", { class: "qp-gear", type: "button", "aria-label": "Settings", title: "Settings", onclick: () => { close(); desktop.openApp("settings"); } }, icon("settings")),
       ),
-      slider("Brightness", "brightness", desktop.brightness, (value) => desktop.setBrightness(value)),
-      slider("Volume", "volume", Math.round((desktop.volume ?? 0.4) * 100), (value) => desktop.setVolume(value / 100)),
-      themeRow,
       h(
         "div",
-        { class: "row", style: { gap: "8px" } },
+        { class: "qp-grid" },
         toggleBtn("Wallpaper motion", "play", settings.wallpaperMotion, (on) => {
           saveSettings({ wallpaperMotion: on });
           desktop.applySettings();
@@ -102,18 +104,33 @@ export function createQuickPanel(desktop) {
           saveSettings({ reduceMotion: on });
           desktop.applySettings();
         }),
+        toggleBtn("Night light", "brightness", settings.nightLight, (on) => {
+          saveSettings({ nightLight: on });
+          desktop.applySettings();
+        }),
+        toggleBtn("Do not disturb", "bell", settings.dnd, (on) => {
+          saveSettings({ dnd: on });
+          desktop.toasts.info(on ? "Notifications muted" : "Notifications on", "Do not disturb applies to system toasts.", { duration: 2400 });
+        }),
       ),
       h(
         "div",
-        { class: "qp-power" },
-        h("button", { class: "btn small", type: "button", onclick: () => { close(); desktop.lock(); } }, icon("lock"), "Lock"),
-        h(
-          "button",
-          { class: "btn small", type: "button", onclick: () => { close(); desktop.openApp("settings"); } },
-          icon("settings"),
-          "Settings",
-        ),
-        h("button", { class: "btn small danger", type: "button", onclick: () => { close(); desktop.showPowerMenu(); } }, icon("power"), "Power"),
+        { class: "qp-controls" },
+        slider("Brightness", "brightness", desktop.brightness, (value) => desktop.setBrightness(value)),
+        slider("Volume", "volume", Math.round((desktop.volume ?? 0.4) * 100), (value) => desktop.setVolume(value / 100)),
+      ),
+      h(
+        "div",
+        { class: "qp-accent" },
+        h("span", { class: "qp-accent-label" }, "Accent"),
+        themeRow,
+      ),
+      h(
+        "div",
+        { class: "qp-footer" },
+        h("button", { class: "qp-foot-btn", type: "button", title: "Lock", "aria-label": "Lock", onclick: () => { close(); desktop.lock(); } }, icon("lock")),
+        h("button", { class: "qp-foot-btn", type: "button", title: "Settings", "aria-label": "Settings", onclick: () => { close(); desktop.openApp("settings"); } }, icon("settings")),
+        h("button", { class: "qp-foot-btn power", type: "button", title: "Power", "aria-label": "Power menu", onclick: () => { close(); desktop.showPowerMenu(); } }, icon("power")),
       ),
     );
 

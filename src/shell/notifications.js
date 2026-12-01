@@ -3,12 +3,15 @@
  */
 import { h } from "../core/dom.js";
 import { icon } from "../core/icons.js";
+import { getSettings } from "../core/store.js";
 
 export function createToasts(host) {
   const root = h("div", { class: "toasts", role: "status", "aria-live": "polite" });
   host.append(root);
 
   function push({ title, text = "", kind = "info", iconName = "info", duration = 4200, actions = [] } = {}) {
+    /* Do not disturb silences passive toasts but never errors. */
+    if (kind !== "error" && getSettings().dnd) return { dismiss() {} };
     const toast = h(
       "div",
       { class: `toast ${kind}` },

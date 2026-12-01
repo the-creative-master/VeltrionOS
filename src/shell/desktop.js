@@ -93,6 +93,7 @@ export class Desktop {
     this.wallpaper?.setMotion(this.settings.wallpaperMotion !== false && !this.settings.reduceMotion);
     setSoundEnabled(this.settings.sounds);
     document.documentElement.classList.toggle("reduce-motion", Boolean(this.settings.reduceMotion));
+    document.documentElement.classList.toggle("night-light", Boolean(this.settings.nightLight));
   }
 
   setBrightness(value) {

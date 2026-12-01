@@ -223,12 +223,12 @@ export function createLauncher(desktop) {
         h(
           "span",
           {
-            class: "tray-avatar",
+            class: "shelf-avatar",
             style: {
               width: "26px",
               height: "26px",
-              fontSize: "10px",
-              background: `linear-gradient(150deg, hsl(${account?.avatar?.hue ?? 280} 85% 65%), hsl(${(account?.avatar?.hue ?? 280) + 55} 85% 58%))`,
+              fontSize: "10.5px",
+              "--avatar-hue": String(account?.avatar?.hue ?? 280),
             },
           },
           account?.avatar?.glyph || "V",

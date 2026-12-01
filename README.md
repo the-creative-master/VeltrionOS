@@ -7,6 +7,8 @@ code runtimes for eight languages, a GitHub marketplace and a real proxy browser
 **Inspired by AnuraOS.** Built from scratch — different shell, different apps,
 different engine wiring.
 
+![Veltrion OS desktop](docs/desktop.png)
+
 ## Run it
 
 ```bash
@@ -28,7 +30,7 @@ and the profile comes back.
 | --- | --- |
 | Files | Browse the virtual FS (`/home/<user>`), open anything, HTML/JS run in place |
 | Code Studio | Write + run HTML, HTML/CSS/JS bundles, JavaScript, Node.js, Python (Pyodide), Lua 5.3 (fengari), Luau (wasm), TypeScript, Markdown — then publish as a desktop app |
-| Marketplace | Import any GitHub repo (`owner/repo`, `@branch`, `/subfolder`) as an app, or browse curated shelves |
+| Marketplace | Import any GitHub repo (`owner/repo`, `@branch`, `/subfolder`) as an app, flatten it to one file, or browse curated shelves — with a blunt warning that most repos are not runnable as shipped |
 | Terminal | `vsh`: ls/cd/cat/write/mkdir/rm/mv/cp/tree/open/apps/run/py/lua/install/theme/wallpaper/wisp/ps/kill/neofetch |
 | Veltriax | Scramjet 1.1 + bare-mux/epoxy over any wisp relay, multi-tab, 14 relay presets, bookmarks, history, live relay probe |
 | Settings | Theme accents, six procedural wallpapers, password, recovery key, backup/restore, danger zone |
@@ -70,6 +72,13 @@ Any installed app can be flattened from its ⋯ menu, and the app toolbar's
 package button writes `/home/<user>/Projects/<app>-single.html`. Tested against a
 189 MB repo whose `app.js` begins with `import './style.css'`: 37 files became a
 12 MB `index.html` that boots on its own.
+
+The shell follows a real desktop rather than a floating dock: a full-width
+shelf with a nine-dot launcher, centred app tiles, a running dot under every
+open app (a pill under the focused one), hover labels, and a status cluster on
+the right — network, volume, battery, stacked clock and profile — that opens a
+quick-settings bubble with tiles, sliders, accent swatches and power controls.
+Night light is a real display filter; Do not disturb really silences toasts.
 
 Small screens are first-class: below 900px windows open as full-bleed sheets
 (no drag/resize), app sidebars collapse into scrollable strips, the launch and

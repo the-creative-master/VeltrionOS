@@ -343,6 +343,24 @@ export function mount({ body, desktop, args }) {
           "Paste owner/repo (optionally owner/repo@branch/subfolder). Veltrion downloads the tree, picks an entry point and installs it as a first-class app — HTML, Python, Lua, Luau, JS and Node all run locally.",
         ),
         h("div", { class: "import-box" }, input, goBtn),
+      /* Say it up front: a repository is not an installer. */
+      h(
+        "div",
+        { class: "notice", role: "note" },
+        icon("info"),
+        h(
+          "div",
+          {},
+          h("b", {}, "Not every repository will install, and even fewer will run cleanly."),
+          h(
+            "p",
+            {},
+            "A repo is source code, not a finished app. Expect failures when it needs a build step (Vite, Webpack, TypeScript), npm packages in ",
+            h("code", {}, "node_modules"),
+            ", a server or database, private fonts and APIs, or files above the download cap. Veltrion keeps whatever it can fetch, picks an entry page, and tells you what is missing — use “Install as one file” for repos that are spread across many modules.",
+          ),
+        ),
+      ),
       ),
       log,
       curated,
@@ -357,6 +375,13 @@ export function mount({ body, desktop, args }) {
     });
     const results = h("div", { class: "repo-grid" });
     const status = h("div", { class: "hint", style: { marginTop: "12px" } });
+    const disclaimer = h(
+      "p",
+      { class: "hint", style: { marginTop: "10px" } },
+      "Search results are unfiltered GitHub repositories — many are libraries, tutorials or half-finished experiments. Check for a root ",
+      h("code", {}, "index.html"),
+      " or a runnable script before installing.",
+    );
 
     const doSearch = async () => {
       const query = input.value.trim();
@@ -414,6 +439,7 @@ export function mount({ body, desktop, args }) {
         h("div", { class: "import-box" }, input, h("button", { class: "btn primary", type: "button", onclick: doSearch }, icon("search"), "Search")),
       ),
       status,
+      disclaimer,
       results,
     );
   }
