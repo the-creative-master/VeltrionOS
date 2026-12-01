@@ -205,6 +205,45 @@ export function createWindowManager(layer, taskbarLayer) {
     win.el.querySelector("[data-act='max']")?.replaceChildren(icon("restore"));
   }
 
+  function snapZones() {
+    const { width, height } = bounds();
+    const halfW = Math.round(width / 2);
+    const halfH = Math.round(height / 2);
+    return {
+      left: { x: 0, y: 0, width: halfW, height },
+      right: { x: halfW, y: 0, width: width - halfW, height },
+      top: { x: 0, y: 0, width, height: halfH },
+      bottom: { x: 0, y: halfH, width, height: height - halfH },
+    };
+  }
+
+  /** Tile a window into a half of the desktop (Win-style keyboard snapping). */
+  function snap(id, zone) {
+    const win = windows.get(id);
+    if (!win || isCompact()) return null;
+    if (win.minimized) restore(id);
+    if (zone === "maximize") {
+      if (!win.maximized) maximize(id);
+      return zone;
+    }
+    if (zone === "restore") {
+      if (win.maximized) maximize(id);
+      return zone;
+    }
+    const geo = snapZones()[zone];
+    if (!geo) return null;
+    if (!win.maximized) win.restoreGeometry = { ...win.geometry };
+    else {
+      win.maximized = false;
+      win.el.classList.remove("is-max");
+      win.el.querySelector("[data-act='max']")?.replaceChildren(icon("maximize"));
+    }
+    win.el.classList.add("is-snapped");
+    applyGeometry(win, geo);
+    focus(id);
+    return zone;
+  }
+
   function open(options) {
     const {
       key = `win-${Math.random().toString(36).slice(2, 7)}`,
@@ -554,6 +593,7 @@ export function createWindowManager(layer, taskbarLayer) {
     restore,
     maximize,
     minimizeAll,
+    snap,
     activeWindow,
     list: () => [...windows.values()],
     snapshot,

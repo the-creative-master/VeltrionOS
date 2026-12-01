@@ -81,10 +81,10 @@ and the profile comes back.
 | App | What it does |
 | --- | --- |
 | Files | Browse the virtual FS (`/home/<user>`), open anything, HTML/JS run in place |
-| Code Studio | Write + run HTML, HTML/CSS/JS bundles, JavaScript, Node.js, Python (Pyodide), Lua 5.3 (fengari), Luau (wasm), TypeScript, Markdown — then publish as a desktop app |
+| Code Studio | Write + run HTML, HTML/CSS/JS bundles, JavaScript, Node.js, Python (Pyodide), Lua 5.3 (fengari), Luau (wasm), TypeScript, Markdown — then publish as a desktop app. Opens in the language you asked for (the launcher and marketplace language cards pass it through) and remembers the last one |
 | Marketplace | Import any GitHub repo (`owner/repo`, `@branch`, `/subfolder`) as an app, flatten it to one file, or browse curated shelves — with a blunt warning that most repos are not runnable as shipped |
 | Terminal | `vsh`: ls/cd/cat/write/mkdir/rm/mv/cp/tree/open/apps/run/py/lua/install/theme/wallpaper/wisp/ps/kill/neofetch |
-| Veltriax | Scramjet 1.1 + bare-mux/epoxy over any wisp relay, multi-tab, 14 relay presets, bookmarks, history, live relay probe |
+| Veltriax | Scramjet 1.1 + bare-mux/epoxy over any wisp relay, multi-tab, 13 relay presets, bookmarks, history, per-relay latency test and automatic failover when a relay is down |
 | Settings | Theme accents, six procedural wallpapers, password, recovery key, backup/restore, danger zone |
 | Others | Calculator (no `eval`), Text Editor, Task Manager, Media, About |
 
@@ -141,6 +141,13 @@ mask, and the setup wizard reflows to one column.
 one, and switching desks parks the others instead of closing them. The shelf has
 a desk chip; `Ctrl+Alt+←/→` cycles, `Ctrl+Alt+1…6` jumps, `Ctrl+Alt+Shift+←/→`
 sends the focused window to the next desk and `Ctrl+Alt+N` creates one.
+
+**Window snapping.** `Super + ←/→` tiles the focused window into a half,
+`Super + ↑` maximizes and `Super + ↓` restores. Tapping `Super` on its own still
+opens the launcher — the panel waits for the key release, so a combo never
+flashes it first.
+
+![Two snapped windows](docs/snap.png)
 
 **Calendar and notifications.** The clock on the shelf is its own target: it
 opens a month calendar with today marked plus a notification centre. Toasts fade

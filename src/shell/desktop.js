@@ -324,7 +324,14 @@ export class Desktop {
       }
 
       const meta = event.metaKey || event.ctrlKey;
-      if (event.key === "Meta" || (meta && event.key === " " && !typing)) {
+      if (event.key === "Meta") {
+        /* A tap of Super opens the launcher on release; Super + key is a combo,
+           so window snapping with Super + arrows behaves like a real desktop. */
+        this.metaTap = true;
+        return;
+      }
+      this.metaTap = false;
+      if (meta && event.key === " " && !typing) {
         event.preventDefault();
         this.toggleLauncher();
         return;
@@ -369,6 +376,15 @@ export class Desktop {
         }
         return;
       }
+      if (meta && !event.altKey && !typing && event.key.startsWith("Arrow")) {
+        const active = this.wm.activeWindow();
+        if (!active) return;
+        const zone =
+          event.key === "ArrowLeft" ? "left" : event.key === "ArrowRight" ? "right" : event.key === "ArrowUp" ? "maximize" : "restore";
+        event.preventDefault();
+        this.wm.snap(active.id, zone);
+        return;
+      }
       if (meta && event.altKey && /^[1-6]$/.test(event.key)) {
         event.preventDefault();
         const index = Number(event.key) - 1;
@@ -400,7 +416,16 @@ export class Desktop {
         }
       }
     };
+    this.onKeyUp = (event) => {
+      if (event.key !== "Meta" || !this.metaTap) return;
+      this.metaTap = false;
+      this.toggleLauncher();
+    };
     window.addEventListener("keydown", this.onKey);
+    window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("blur", () => {
+      this.metaTap = false;
+    });
   }
 
   bindDesktopMenu() {

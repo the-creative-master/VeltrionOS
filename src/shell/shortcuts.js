@@ -14,6 +14,8 @@ const GROUPS = [
       ["Ctrl + W", "Close the focused window"],
       ["Ctrl + Enter", "Run code (Code Studio)"],
       ["Alt + F4", "Close window, or power menu"],
+      ["Super + ← / →", "Snap the focused window to a half"],
+      ["Super + ↑ / ↓", "Maximize / restore the focused window"],
     ],
   },
   {

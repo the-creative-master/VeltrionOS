@@ -1319,6 +1319,14 @@
   color: var(--dim);
 }
 
+.wisp-option.is-down {
+  opacity: 0.55;
+}
+
+.wisp-option.is-down .lat {
+  color: var(--danger);
+}
+
 /* ---------------------------------------------------------- task manager --- */
 .tm-list {
   display: grid;

@@ -464,7 +464,7 @@ export function mount({ body, desktop, args }) {
             {
               class: "repo-card",
               type: "button",
-              onclick: () => desktop.openApp("studio"),
+              onclick: () => desktop.openApp("studio", { lang: language.id }),
             },
             h(
               "div",
@@ -495,6 +495,7 @@ export function mount({ body, desktop, args }) {
             ),
           ),
           h("button", { class: "btn small primary", type: "button", onclick: () => desktop.openApp("studio") }, "Open studio"),
+          h("button", { class: "btn small", type: "button", title: "Start in Python", onclick: () => desktop.openApp("studio", { lang: "python" }) }, icon("python"), "Python"),
         ),
       ),
     );

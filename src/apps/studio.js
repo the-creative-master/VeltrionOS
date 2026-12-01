@@ -13,9 +13,27 @@ import { getAccount, uid, emit } from "../core/store.js";
 import { installApp } from "./marketplace/install.js";
 import { showMenu } from "../shell/menu.js";
 
+const LAST_LANGUAGE_KEY = "veltrion.studio.lang";
+
+function rememberedLanguage() {
+  try {
+    return localStorage.getItem(LAST_LANGUAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
 export async function mount({ body, desktop, args, win }) {
   const username = getAccount()?.username || "user";
-  let language = languageForExtension(fs.extensionOf(args?.path || ""));
+  /* An explicit request wins (the marketplace and terminal open the studio per
+     language), then the file being edited, then whatever was used last. */
+  const requested = typeof args?.lang === "string" ? args.lang : typeof args?.language === "string" ? args.language : null;
+  const remembered = rememberedLanguage();
+  let language = requested
+    ? LANGUAGES.find((lang) => lang.id === requested) || LANGUAGES[0]
+    : args?.path
+      ? languageForExtension(fs.extensionOf(args.path))
+      : LANGUAGES.find((lang) => lang.id === remembered) || LANGUAGES.find((lang) => lang.id === "js") || LANGUAGES[0];
   let bundle = {};
   if (language.kind === "web-bundle") {
     bundle = typeof language.starter === "object" ? { ...language.starter } : {};
@@ -198,6 +216,11 @@ export async function mount({ body, desktop, args, win }) {
   function changeLanguage(id) {
     setLanguage(id);
     formatSelect.value = id;
+    try {
+      localStorage.setItem(LAST_LANGUAGE_KEY, id);
+    } catch {
+      /* private mode — remembering is optional */
+    }
   }
 
   function renderLanguages() {

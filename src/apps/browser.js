@@ -13,7 +13,6 @@ const PROXY_PREFIX = "/scram/service/";
 
 export const WISP_PRESETS = [
   { label: "Terbium", url: "wss://wisp.terbiumon.top/wisp/", note: "recommended · fast" },
-  { label: "Terbium", url: "wss://wisp.terbiumon.top/wisp/", note: "stable" },
   { label: "Mercury Workshop", url: "wss://wisp.mercurywork.shop/", note: "public demo · throttled" },
   { label: "FreeWisp", url: "wss://wisp.freewisp.org/", note: "community" },
   { label: "WebMC", url: "wss://wisp.webmc.fun/wisp/", note: "community" },
@@ -120,7 +119,14 @@ let installedWisp = null;
 async function installTransport(wispUrl) {
   const conn = getConnection();
   if (installedWisp === wispUrl) return;
-  await conn.setTransport("/epoxy/index.mjs", [{ wisp: wispUrl }]);
+  try {
+    await conn.setTransport("/epoxy/index.mjs", [{ wisp: wispUrl }]);
+  } catch (error) {
+    /* The shared bare-mux worker can still be booting on first use. */
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await conn.setTransport("/epoxy/index.mjs", [{ wisp: wispUrl }]);
+    if (error) console.warn("Veltrion: transport retry after", error.message);
+  }
   installedWisp = wispUrl;
 }
 
@@ -161,6 +167,28 @@ export function probeWisp(url, timeout = 4500) {
   });
 }
 
+/**
+ * Relays die regularly, so the first navigation of a session probes the chosen
+ * server and falls back down the list until one answers.
+ */
+export async function findWorkingRelay(preferred, onStatus) {
+  const order = [...new Set([preferred, ...WISP_PRESETS.map((preset) => preset.url)].filter(Boolean))];
+  for (const [index, url] of order.entries()) {
+    onStatus?.(index === 0 ? `probing ${hostOf(url)}…` : `trying ${hostOf(url)}…`);
+    const result = await probeWisp(url, index === 0 ? 4000 : 3000);
+    if (result.ok) return { url, ms: result.ms, probe: result };
+  }
+  return null;
+}
+
+function hostOf(url) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
 function normalizeTarget(input, engine = "duckduckgo") {
   const value = String(input || "").trim();
   if (!value) return null;
@@ -184,6 +212,7 @@ export function mount({ body, desktop, args, win }) {
   const settings = getSettings();
   let searchEngine = settings.searchEngine || "duckduckgo";
   let wispUrl = settings.wispUrl || WISP_PRESETS[0].url;
+  let relayVerified = null;
   let tabs = [];
   let activeId = null;
   let history = [];
@@ -425,12 +454,38 @@ export function mount({ body, desktop, args, win }) {
     statusText.textContent = "connecting relay…";
     statusDot.style.color = "var(--warn)";
 
+    if (!relayVerified) {
+      const found = await findWorkingRelay(wispUrl, (text) => {
+        statusText.textContent = text;
+      });
+      if (found) {
+        relayVerified = found.url;
+        if (found.url !== wispUrl) {
+          wispUrl = found.url;
+          desktop.wispState = { connected: true, url: found.url };
+          saveSettings({ wispUrl: found.url });
+          desktop.toasts.info("Switched relay", `${hostOf(found.url)} answered in ${found.ms} ms.`);
+        } else {
+          desktop.wispState = { connected: true, url: found.url };
+        }
+        statusRight.textContent = `relay ${hostOf(found.url)}`;
+        shieldChip.lastChild.textContent = hostOf(found.url);
+      } else {
+        /* Nothing answered the WebSocket probe. Some relays only accept their
+           own subprotocol, so try anyway and let the frame report the truth. */
+        desktop.toasts.warn(
+          "No relay answered",
+          "Every known wisp server refused the handshake from this network. Trying anyway — pick another relay from the toolbar if the page stays blank.",
+        );
+      }
+    }
+
     try {
       await installTransport(wispUrl);
     } catch (error) {
       statusText.textContent = `relay failed: ${error.message}`;
       statusDot.style.color = "var(--danger)";
-      desktop.toasts.error("Relay unreachable", `${wispUrl} — pick another wisp server in the toolbar.`);
+      desktop.toasts.error("Relay unreachable", `${hostOf(wispUrl)} — pick another wisp server in the toolbar.`);
       return;
     }
 
@@ -569,7 +624,9 @@ export function mount({ body, desktop, args, win }) {
       status.textContent = `probing ${url}…`;
       status.className = "hint";
       const result = await probeWisp(url);
+      latency.set(url, result);
       if (result.ok) {
+        relayVerified = url;
         status.textContent = `reachable · ${result.ms} ms`;
         status.className = "hint";
         statusDot.style.color = "var(--ok)";
@@ -585,24 +642,47 @@ export function mount({ body, desktop, args, win }) {
     };
 
     const optionsHost = h("div", { class: "stack", style: { gap: "2px" } });
+    const latency = new Map();
 
     function renderOptions() {
       optionsHost.replaceChildren(
-        ...WISP_PRESETS.map((preset) =>
-          h(
+        ...WISP_PRESETS.map((preset) => {
+          const probe = latency.get(preset.url);
+          const badge = probe ? (probe.ok ? `${probe.ms} ms` : "offline") : preset.note.split(" · ")[0];
+          return h(
             "button",
             {
-              class: `wisp-option${wispUrl === preset.url ? " active" : ""}`,
+              class: `wisp-option${wispUrl === preset.url ? " active" : ""}${probe && !probe.ok ? " is-down" : ""}`,
               type: "button",
               onclick: () => apply(preset.url),
             },
             icon(wispUrl === preset.url ? "check" : "globe"),
             h("span", { class: "grow", style: { fontFamily: "var(--mono)", fontSize: "10.5px" } }, preset.url.replace("wss://", "")),
-            h("span", { class: "lat" }, preset.note.split(" · ")[0]),
-          ),
-        ),
+            h("span", { class: "lat" }, badge),
+          );
+        }),
       );
     }
+
+    const testAllBtn = h(
+      "button",
+      { class: "btn small", type: "button", style: { marginBottom: "8px" } },
+      icon("refresh"),
+      "Test every relay",
+    );
+    testAllBtn.addEventListener("click", async () => {
+      testAllBtn.disabled = true;
+      for (const preset of WISP_PRESETS) {
+        status.textContent = `probing ${hostOf(preset.url)}…`;
+        latency.set(preset.url, await probeWisp(preset.url, 3000));
+        renderOptions();
+      }
+      const up = [...latency.values()].filter((item) => item.ok).length;
+      status.textContent = up
+        ? `${up} of ${WISP_PRESETS.length} relays answered — pick the fastest.`
+        : "No relay answered from this network. Hosting your own wisp server is the reliable fix.";
+      testAllBtn.disabled = false;
+    });
     renderOptions();
 
     wispPanel = h(
@@ -632,20 +712,23 @@ export function mount({ body, desktop, args, win }) {
             type: "button",
             onclick: async () => {
               status.textContent = "probing every relay…";
-              for (const preset of WISP_PRESETS) {
-                const result = await probeWisp(preset.url, 3000);
-                if (result.ok) {
-                  status.textContent = `auto-selected ${new URL(preset.url).host} (${result.ms} ms)`;
-                  await apply(preset.url);
-                  return;
-                }
+              const found = await findWorkingRelay(wispUrl, (text) => {
+                status.textContent = text;
+              });
+              if (!found) {
+                status.textContent = "none of the relays answered from this network.";
+                return;
               }
-              status.textContent = "none of the relays answered from this network.";
+              latency.set(found.url, found.probe);
+              relayVerified = found.url;
+              status.textContent = `auto-selected ${hostOf(found.url)} (${found.ms} ms)`;
+              await apply(found.url);
             },
           },
           icon("scan"),
           "Auto-select fastest",
         ),
+        testAllBtn,
       ),
       status,
     );

@@ -617,6 +617,45 @@ await checkAsync("publicUrl resolves a public path to an absolute URL", async ()
   if (/\?import$/.test(url)) throw new Error(`Vite suffix leaked: ${url}`);
 });
 
+await checkAsync("windows snap to halves with the window manager", async () => {
+  const { createWindowManager } = await import("../src/core/wm.js");
+  const layer = document.createElement("div");
+  document.body.append(layer);
+  const wm = createWindowManager(layer, layer);
+  const win = wm.open({ key: "snap-probe", title: "Snap", width: 360, height: 260 });
+  const bounds = { width: window.innerWidth, height: window.innerHeight };
+  wm.snap(win.id, "left");
+  const left = { ...win.geometry };
+  if (Math.abs(left.width - Math.round(bounds.width / 2)) > 2) throw new Error(`left snap width ${left.width}`);
+  if (left.x !== 0) throw new Error(`left snap x ${left.x}`);
+  wm.snap(win.id, "right");
+  if (win.geometry.x < Math.round(bounds.width / 2) - 2) throw new Error(`right snap x ${win.geometry.x}`);
+  wm.snap(win.id, "maximize");
+  if (!win.maximized) throw new Error("maximize zone did not maximize");
+  wm.snap(win.id, "restore");
+  if (win.maximized) throw new Error("restore zone did not un-maximize");
+  wm.close(win.id);
+});
+
+await checkAsync("the marketplace opens the studio in the card's language", async () => {
+  const source = readFileSync("src/apps/marketplace.js", "utf8");
+  if (!/openApp\(\s*"studio"\s*,\s*\{\s*lang:\s*language\.id\s*\}\s*\)/.test(source))
+    throw new Error("language cards still open a plain studio window");
+  const studio = readFileSync("src/apps/studio.js", "utf8");
+  if (!/args\?\.lang/.test(studio)) throw new Error("studio ignores args.lang");
+  if (!/veltrion\.studio\.lang/.test(studio)) throw new Error("studio does not remember the last language");
+});
+
+await checkAsync("the browser can fail over between wisp relays", async () => {
+  const source = readFileSync("src/apps/browser.js", "utf8");
+  if (!/export async function findWorkingRelay/.test(source)) throw new Error("no relay failover");
+  const presets = [...source.matchAll(/url:\s*"(wss:\/\/[^"]+)"/g)].map((match) => match[1]);
+  if (presets.length < 5) throw new Error(`only ${presets.length} relays`);
+  const duplicates = presets.filter((url, index) => presets.indexOf(url) !== index);
+  if (duplicates.length) throw new Error(`duplicate relay ${duplicates[0]}`);
+  if (!/relayVerified/.test(source)) throw new Error("navigation never verifies the relay");
+});
+
 /* ----------------------------------------------------------------- report --- */
 console.log("");
 for (const [status, name] of results) {
