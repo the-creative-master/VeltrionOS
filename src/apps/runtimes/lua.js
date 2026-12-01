@@ -6,6 +6,8 @@
  * /fengari/ the first time a Lua snippet runs. Both VMs capture `print` so
  * output lands in the app instead of the devtools console.
  */
+import { publicUrl } from "../../core/public-url.js";
+
 let fengariPromise = null;
 
 function loadFengari() {
@@ -20,7 +22,7 @@ function loadFengari() {
       return;
     }
     const script = document.createElement("script");
-    script.src = "/fengari/fengari-web.js";
+    script.src = publicUrl("fengari/fengari-web.js");
     script.async = true;
     script.onload = () => {
       if (globalThis.fengari?.lua) resolve(globalThis.fengari);
@@ -88,7 +90,8 @@ let luauModule = null;
 
 async function loadLuau() {
   if (!luauModule) {
-    const entry = "/luau/index.js";
+    /* See core/public-url.js: never hand Vite a literal /public path. */
+    const entry = publicUrl("luau/index.js");
     luauModule = await import(/* @vite-ignore */ entry);
   }
   return luauModule;

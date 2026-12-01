@@ -577,6 +577,46 @@ await checkAsync("notification history survives toast dismissal", async () => {
   host.remove();
 });
 
+await checkAsync("public assets are never imported literally", async () => {
+  /* /public is copied verbatim; a literal import of it fails in dev and in the
+     build. Runtime URLs must go through core/public-url.js. */
+  const { readdirSync, readFileSync, statSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const PUBLIC_DIRS = "pyodide|luau|fengari|scram|baremux|epoxy|scramjet";
+  const offenders = [];
+
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry);
+      if (statSync(full).isDirectory()) {
+        walk(full);
+        continue;
+      }
+      /* public-url.js documents the anti-pattern in a comment. */
+      if (!/\.m?js$/.test(entry) || full.includes("public-url.js")) continue;
+      const source = readFileSync(full, "utf8");
+
+      const direct = new RegExp(`import\\s*\\(\\s*["'\`]/(${PUBLIC_DIRS})/`).exec(source);
+      if (direct) offenders.push(`${full}: ${direct[0]}`);
+
+      const holders = [...source.matchAll(new RegExp(`const\\s+(\\w+)\\s*=\\s*["'\`]/(${PUBLIC_DIRS})/`, "g"))];
+      for (const [, name] of holders) {
+        const used = new RegExp(`import\\(\\s*(?:/\\*[\\s\\S]*?\\*/\\s*)?${name}\\b`).test(source);
+        if (used) offenders.push(`${full}: ${name} is imported after a literal /public assignment`);
+      }
+    }
+  };
+  walk("src");
+  if (offenders.length) throw new Error(offenders.slice(0, 3).join(" | "));
+});
+
+await checkAsync("publicUrl resolves a public path to an absolute URL", async () => {
+  const { publicUrl } = await import("../src/core/public-url.js");
+  const url = publicUrl("pyodide/pyodide.mjs");
+  if (!url.startsWith(location.origin)) throw new Error(url);
+  if (/\?import$/.test(url)) throw new Error(`Vite suffix leaked: ${url}`);
+});
+
 /* ----------------------------------------------------------------- report --- */
 console.log("");
 for (const [status, name] of results) {

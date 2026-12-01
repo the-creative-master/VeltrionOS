@@ -2,6 +2,8 @@
  * Python runtime — Pyodide (CPython compiled to wasm), served from /pyodide/.
  * Loaded lazily: the studio works with zero download until you press Run.
  */
+import { publicUrl } from "../../core/public-url.js";
+
 let runtimePromise = null;
 
 export function preloadPython(onStatus) {
@@ -12,9 +14,11 @@ export function preloadPython(onStatus) {
 function loadRuntime(onStatus) {
   if (runtimePromise) return runtimePromise;
   runtimePromise = (async () => {
-    const entry = "/pyodide/pyodide.mjs";
+    /* publicUrl() keeps the specifier out of Vite's static analysis: `public/`
+       is copied as-is and must never enter the module graph. */
+    const entry = publicUrl("pyodide/pyodide.mjs");
     const module = await import(/* @vite-ignore */ entry);
-    const pyodide = await module.loadPyodide({ indexURL: "/pyodide/" });
+    const pyodide = await module.loadPyodide({ indexURL: publicUrl("pyodide/") });
     return pyodide;
   })();
   runtimePromise.catch(() => {
