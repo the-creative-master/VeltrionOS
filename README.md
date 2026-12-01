@@ -138,6 +138,20 @@ Small screens are first-class: below 900px windows open as full-bleed sheets
 quick-settings panels become full-width sheets, the dock scrolls with a fade
 mask, and the setup wizard reflows to one column.
 
+**Home screen.** The desktop is furnished, not empty: shortcuts sit in a column
+on the left (Files, Veltriax, Terminal, Text Editor, Paint, Settings to start),
+and a widget rail on the right carries the clock and date, a storage meter, the
+four most recently changed files under your home folder, and live system
+counters with Tasks/Settings buttons. Shortcuts are data — right-click one to
+open or remove it, right-click any app in the launcher to add it, and the layout
+is stored in `veltrion.desktop.v1`, so it comes back after a reload. The rail
+polls the filesystem, so saving in Paint updates storage and recent files
+without a refresh; the desktop's own context menu has a **Desktop widgets**
+toggle that hides it. On phones the rail folds away and the shortcuts become a
+four-column grid.
+
+![The home screen](docs/home.png)
+
 **Desks.** Virtual workspaces live in the window manager: each window belongs to
 one, and switching desks parks the others instead of closing them. The shelf has
 a desk chip; `Ctrl+Alt+←/→` cycles, `Ctrl+Alt+1…6` jumps, `Ctrl+Alt+Shift+←/→`

@@ -1,0 +1,264 @@
+/* ------------------------------------------------------------ home screen ---
+   Shortcuts on the left, a glassy widget rail on the right. The layer itself
+   is transparent to pointer events so the desktop behind keeps its right-click
+   menu; only the tiles and cards take clicks.
+   -------------------------------------------------------------------------- */
+
+.home-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 28px;
+  padding: 26px 30px 96px;
+  pointer-events: none;
+}
+
+.home-icons {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(auto-fill, 104px);
+  align-content: start;
+  align-self: stretch;
+  gap: 4px;
+  min-height: 0;
+  pointer-events: auto;
+}
+
+.home-icon {
+  width: 96px;
+  padding: 10px 6px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.home-icon:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--stroke);
+}
+
+.home-icon:active {
+  transform: scale(0.97);
+}
+
+.home-icon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.home-icon .app-icon.lg {
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+}
+
+.home-icon .app-icon.lg .icon,
+.home-icon .app-icon.lg .glyph {
+  width: 22px;
+  height: 22px;
+}
+
+.home-file-icon {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.05));
+  border: 1px solid var(--stroke);
+}
+
+.home-icon-label {
+  max-width: 86px;
+  font-size: 11.5px;
+  font-weight: 560;
+  line-height: 1.2;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.65);
+}
+
+/* ---------------------------------------------------------------- widgets --- */
+
+.home-widgets {
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  pointer-events: auto;
+}
+
+.home-widgets[hidden] {
+  display: none;
+}
+
+.widget {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--stroke);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(18, 21, 36, 0.72), rgba(12, 14, 26, 0.62));
+  backdrop-filter: blur(18px) saturate(120%);
+  -webkit-backdrop-filter: blur(18px) saturate(120%);
+  color: var(--text);
+  text-align: left;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
+}
+
+button.widget {
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s ease, background 0.16s ease;
+}
+
+button.widget:hover {
+  border-color: var(--stroke-strong, var(--accent-line));
+  background: linear-gradient(180deg, rgba(26, 30, 50, 0.8), rgba(14, 17, 30, 0.68));
+  transform: translateY(-1px);
+}
+
+button.widget:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.widget-clock {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px 18px 15px;
+}
+
+.widget-time {
+  font-size: 34px;
+  font-weight: 660;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.widget-date {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.widget-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.widget-head .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+
+.widget-head b {
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: 0.01em;
+}
+
+.widget-meter {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.widget-bar {
+  height: 100%;
+  width: 2%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width 0.35s ease;
+}
+
+.widget-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.widget-list > .hint {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.widget-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.widget-file:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.widget-file .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+
+.widget-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.widget-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Keep the home screen readable on small displays: the rail would cover the
+   windows it is meant to sit beside. */
+@media (max-width: 1100px) {
+  .home-widgets {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .home-layer {
+    padding: 14px 14px 84px;
+  }
+
+  .home-icons {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: none;
+    width: 100%;
+  }
+
+  .home-icon {
+    width: 100%;
+  }
+}

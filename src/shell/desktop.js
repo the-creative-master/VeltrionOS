@@ -17,6 +17,7 @@ import { createToasts } from "./notifications.js";
 import { createLockScreen } from "./lock.js";
 import { createDatePanel } from "./datepanel.js";
 import { createShortcuts } from "./shortcuts.js";
+import { createHome } from "./home.js";
 import { showMenu } from "./menu.js";
 import { getAppDef, APPS } from "../apps/registry.js";
 import { setSoundEnabled, setVolume, sound } from "../core/sound.js";
@@ -61,6 +62,8 @@ export class Desktop {
 
     applyTheme(this.settings);
     this.wallpaper = mountWallpaper(this.wallpaperHost, this.settings);
+    this.home = createHome(this);
+    this.root.append(this.home.el);
     this.wm = createWindowManager(this.windowsLayer, this.windowsLayer);
     this.toasts = createToasts(this.root);
     this.taskbar = createTaskbar(this);
@@ -81,8 +84,9 @@ export class Desktop {
       this.taskbar?.renderButtons();
       this.scheduleSessionSave();
     });
+    const offApps = on("apps", () => this.home?.refresh());
     const offSettings = on("settings", () => this.applySettings());
-    this.cleanupFns = [offWindows, offSettings];
+    this.cleanupFns = [offWindows, offSettings, offApps];
 
     if (this.settings.restoreSession !== false) {
       this.restoreSession().catch((error) => console.warn("Veltrion: session restore failed", error));
@@ -223,6 +227,7 @@ export class Desktop {
   }
 
   async openApp(id, args = {}, options = {}) {
+    this.home?.show?.();
     const def = this.resolveApp(id);
     if (!def) {
       this.toasts.error("App not found", `No application called “${id}” is installed.`);
@@ -544,6 +549,16 @@ export class Desktop {
         { label: "Open files", icon: "files", onClick: () => this.openApp("files") },
         { separator: true },
         { label: "Minimise all windows", icon: "minimize", onClick: () => this.wm.minimizeAll() },
+        {
+          label: "Desktop widgets",
+          icon: "grid",
+          onClick: () => {
+            const next = !(getSettings().showWidgets !== false);
+            saveSettings({ showWidgets: next });
+            this.home?.widgetRail && (this.home.widgetRail.hidden = !next);
+            this.toasts.info(next ? "Widgets on" : "Widgets hidden", next ? "The home screen rail is back." : "Right-click the desktop to bring it back.");
+          },
+        },
         { separator: true },
         { label: "Keyboard shortcuts", icon: "terminal", onClick: () => this.shortcuts.open() },
       ]);

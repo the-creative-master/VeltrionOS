@@ -29,6 +29,8 @@ export const DEFAULT_SETTINGS = {
   dockAutoHide: false,
   /* Reopen the windows that were on screen last time the desktop loaded. */
   restoreSession: true,
+  /* The widget rail on the home screen. */
+  showWidgets: true,
   wispUrl: "wss://mages.io/wisp/",
   wispFallbacks: [
     "wss://mages.io/wisp/",

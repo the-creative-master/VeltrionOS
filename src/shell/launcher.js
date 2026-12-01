@@ -63,6 +63,28 @@ export function createLauncher(desktop) {
           type: "button",
           "data-index": index,
           onclick: () => activate(item),
+          oncontextmenu: (event) => {
+            if (item.kind !== "app") return;
+            event.preventDefault();
+            event.stopPropagation();
+            import("./menu.js").then(({ showMenu }) => {
+              showMenu(event.clientX, event.clientY, [
+                { label: "Open", icon: "external", onClick: () => activate(item) },
+                {
+                  label: "Add to desktop",
+                  icon: "plus",
+                  onClick: () => {
+                    const added = desktop.home?.addApp?.(item.id);
+                    desktop.toasts?.info?.(
+                      added ? "Added to desktop" : "Already on the desktop",
+                      added ? `${item.name} now has a shortcut.` : `${item.name} is already there.`,
+                    );
+                    close();
+                  },
+                },
+              ]);
+            });
+          },
         },
         appIconEl(item.app, "lg"),
         h("span", { class: "label" }, item.name),

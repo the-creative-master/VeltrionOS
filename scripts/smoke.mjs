@@ -273,6 +273,32 @@ await checkAsync("desktop mounts", async () => {
   globalThis.veltrion = desktop;
 });
 
+await checkAsync("the home screen shows shortcuts and live widgets", async () => {
+  const layer = host.querySelector(".home-layer");
+  if (!layer) throw new Error("no home layer");
+  const icons = [...layer.querySelectorAll(".home-icon-label")].map((node) => node.textContent);
+  if (icons.length < 4) throw new Error(`only ${icons.length} shortcuts`);
+  if (!icons.includes("Files")) throw new Error("Files is missing from the desktop");
+
+  const rail = layer.querySelector(".home-widgets");
+  if (!rail) throw new Error("no widget rail");
+  if (rail.querySelectorAll(".widget").length < 3) throw new Error("widgets missing");
+  if (!/\d{1,2}:\d{2}/.test(rail.querySelector(".widget-time")?.textContent || "")) throw new Error("clock is not showing a time");
+
+  await new Promise((r) => setTimeout(r, 250));
+  const storage = rail.querySelector(".widget-storage .hint")?.textContent || "";
+  if (!/MB/.test(storage)) throw new Error(`storage widget says “${storage}”`);
+
+  /* Shortcuts are data: add one, remove it, and the store follows. */
+  const added = desktop.home.addApp("calculator");
+  if (!added) throw new Error("could not add a shortcut");
+  if (desktop.home.addApp("calculator")) throw new Error("the same shortcut was added twice");
+  if (![...layer.querySelectorAll(".home-icon-label")].some((node) => node.textContent === "Calculator"))
+    throw new Error("shortcut did not render");
+  const saved = JSON.parse(localStorage.getItem("veltrion.desktop.v1") || "{}");
+  if (!saved.items?.some((item) => item.id === "calculator")) throw new Error("shortcut was not persisted");
+});
+
 /* 3. every built-in app */
 const appIds = ["files", "calculator", "terminal", "editor", "settings", "taskmanager", "about", "marketplace", "studio"];
 for (const id of appIds) {
