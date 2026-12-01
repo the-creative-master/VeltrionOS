@@ -781,6 +781,10 @@ await checkAsync("site preferences drive cookies and classic Reddit", async () =
 Your request has been blocked due to a network policy.
 Try logging in or creating an account here to get back to browsing.`;
   if (!looksBlocked(blockPage)) throw new Error("block page not recognised");
+  const securityBlock = `You've been blocked by network security.
+
+To continue, log in to your Reddit account or use your developer token`;
+  if (!looksBlocked(securityBlock)) throw new Error("network-security block page not recognised");
   if (looksBlocked("Welcome to the front page of the internet")) throw new Error("false positive on a normal page");
 
   if (!isRedditHost("old.reddit.com") || isRedditHost("notreddit.com")) throw new Error("reddit host test wrong");

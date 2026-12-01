@@ -113,6 +113,9 @@ const BLOCK_MARKERS = [
   "blocked due to a network policy",
   "your request has been blocked",
   "we're sorry, but this request was blocked",
+  "blocked by network security",
+  "use your developer token",
+  "blocked by our network security",
 ];
 
 /** Reddit's “whoa there, pardner” block page, recognised by its own wording. */
@@ -676,12 +679,35 @@ export function mount({ body, desktop, args, win }) {
   /* Reddit answers datacenter IPs with a block page; readers fetch from their
      own address, so a blocked page is retried there before we give up. */
   function handleBlockedPage(tab) {
+    /* load + the delayed checks can all see the same page; handle it once. */
+    if (tab.blockedAt && Date.now() - tab.blockedAt < 2500) return;
+    tab.blockedAt = Date.now();
+
     const host = hostOf(tab.url || "");
     if (!isRedditHost(host)) {
       statusText.textContent = "blocked by the site";
       statusDot.style.color = "var(--danger)";
       return;
     }
+    /* Reddit's edge is far more suspicious of libcurl's TLS than of the
+       browser's own, so try the browser-native transport once before bailing
+       out to a reader. */
+    if (!tab.transportSwitched) {
+      tab.transportSwitched = true;
+      const other = transportId === "curl" ? "epoxy" : "curl";
+      transportId = other;
+      installedWisp = null;
+      /* The relay answered fine — only the TLS fingerprint changed, so keep it. */
+      saveSettings({ wispTransport: other });
+      statusText.textContent = `retrying with ${TRANSPORTS[other].label}…`;
+      desktop.toasts.info("Retrying with the browser's TLS", `${TRANSPORTS[other].label} looks like Chrome to Reddit instead of a script.`);
+      const target = tab.url;
+      setTimeout(() => {
+        if (target) navigate(target, tab);
+      }, 900);
+      return;
+    }
+
     const tries = tab.readerTries || 0;
     if (sitePref(host).reader && tries < REDDIT_READERS.length) {
       tab.readerTries = tries + 1;
@@ -708,6 +734,11 @@ export function mount({ body, desktop, args, win }) {
     if (!trace) return false;
     if (tab.reportedTrace === trace) return true;
     tab.reportedTrace = trace;
+    /* One recovery action per tab per few seconds: the error page can be seen
+       by the load event and by the delayed checks, and stacking transports,
+       relays and readers on top of each other just makes a mess. */
+    if (tab.ladderAt && Date.now() - tab.ladderAt < 3000) return true;
+    tab.ladderAt = Date.now();
 
     const why = describeTrace(trace);
     const readerHost =
@@ -719,7 +750,9 @@ export function mount({ body, desktop, args, win }) {
       const onReader = REDDIT_READERS.some((reader) => hostOf(reader.url) === hostOf(tab.url || ""));
       statusText.textContent = onReader ? `reader ${readerHost.label} failed` : "reddit did not load";
       desktop.toasts.warn(onReader ? "Reader unavailable" : "Reddit did not load", onReader ? `Trying ${next.label}.` : `Opening ${next.label} instead.`);
-      navigate(readerUrl(tab.url || "https://reddit.com/", tab.readerTries), tab, { keepReader: true });
+      const target = tab.url || "https://reddit.com/";
+      const tries = tab.readerTries;
+      setTimeout(() => navigate(readerUrl(target, tries), tab, { keepReader: true }), 700);
       return true;
     }
 
@@ -906,9 +939,17 @@ export function mount({ body, desktop, args, win }) {
             if (isRedditHost(hostOf(tab.url || ""))) dismissNotice();
           }
         }
-        setTimeout(() => {
-          if (tab.frame === frame && checkProxyError(tab)) statusDot.style.color = "var(--danger)";
-        }, 400);
+        /* Slow pages draw their block notice after load; look again. */
+        for (const delay of [500, 1600]) {
+          setTimeout(() => {
+            if (tab.frame !== frame) return;
+            if (checkProxyError(tab)) {
+              statusDot.style.color = "var(--danger)";
+              return;
+            }
+            if (blockedPage(tab)) handleBlockedPage(tab);
+          }, delay);
+        }
         /* Drop cookies for sites that opted out, right after the page runs. */
         enforceCookiePolicy().then((removed) => {
           if (removed) console.info(`Veltrion: dropped ${removed} cookie(s) for sites with cookies off`);

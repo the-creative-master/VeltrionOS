@@ -193,13 +193,22 @@ automatic ladder never uses it: a Reddit page that fails to load or comes back
 blocked goes straight to the readers, then to the other transport, then to the
 next relay.
 
-Reddit also blocks datacenter addresses outright — the page reads *“whoa
-there, pardner! Your request has been blocked due to a network policy”* — and
-a wisp relay almost always runs on one. The browser recognises that page by its
-wording and re-opens the same path on a public **Reddit reader** (redlib), which
-does the fetching from its own server; five instances are tried in order before
-the browser stops and explains the situation in a banner with “Try a reader”
-and “Relay settings” buttons. The same panel holds the “Reader fallback” switch
+Reddit also blocks datacenter addresses outright. Two variants show up — *“whoa
+there, pardner! Your request has been blocked due to a network policy”* and
+*“You've been blocked by network security”* — and a wisp relay almost always
+runs on a blocked address. The browser recognises both by their wording
+(checked on load, then again at 0.5 s and 1.6 s, because some pages draw the
+notice late) and recovers in two steps:
+
+1. retry the same URL on the **other transport**, since Reddit's edge is far
+   more suspicious of libcurl's TLS fingerprint than of the browser's own;
+2. re-open the same path on a public **Reddit reader** (redlib), which does the
+   fetching from its own server — five instances, in order.
+
+Recovery is throttled to one action per tab every three seconds so a dead relay
+cannot turn it into a loop, and when the list runs out the browser stops and
+explains the situation in a banner with “Try a reader” and “Relay settings”
+buttons. The same panel holds the “Reader fallback” switch
 and an “Open this page on a reader” button.
 
 Reddit is the known hard case: its `shreddit` shell is a JavaScript + WebSocket
