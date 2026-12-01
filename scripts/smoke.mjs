@@ -773,7 +773,7 @@ await checkAsync("site preferences drive cookies and classic Reddit", async () =
   if (siteKey("www.example.com") !== "example.com") throw new Error("www is not stripped");
 
   const defaults = sitePref("www.example.com");
-  if (!defaults.cookies || !defaults.reader) throw new Error("cookies and the reader fallback default to on");
+  if (!defaults.cookies) throw new Error("cookies default to on");
   if (defaults.classic) throw new Error("classic Reddit must be opt-in — the main site is tried first");
 
   setSitePref("www.example.com", { cookies: false });
@@ -784,7 +784,7 @@ await checkAsync("site preferences drive cookies and classic Reddit", async () =
   const mapped = siteFallback("https://www.reddit.com/r/webdev/");
   if (!mapped || mapped.url !== "https://old.reddit.com/r/webdev/") throw new Error("no classic mapping");
 
-  const { looksBlocked, isRedditHost, readerUrl } = await import("../src/apps/browser.js");
+  const { looksBlocked, isRedditHost } = await import("../src/apps/browser.js");
   const blockPage = `whoa there, pardner!
 
 Your request has been blocked due to a network policy.
@@ -797,9 +797,14 @@ To continue, log in to your Reddit account or use your developer token`;
   if (looksBlocked("Welcome to the front page of the internet")) throw new Error("false positive on a normal page");
 
   if (!isRedditHost("old.reddit.com") || isRedditHost("notreddit.com")) throw new Error("reddit host test wrong");
-  const read = readerUrl("https://old.reddit.com/r/webdev/?sort=new", 1);
-  if (read !== "https://safereddit.com/r/webdev/?sort=new") throw new Error(`reader mapping wrong: ${read}`);
-  if (read.includes("catsarch")) throw new Error("catsarch is retired from the reader list");
+
+  /* Reddit goes through Reddit: no reader/redlib detours anywhere in the app. */
+  for (const file of ["src/apps/browser.js", "src/apps/settings.js"]) {
+    const text = readFileSync(file, "utf8");
+    for (const word of ["redlib", "safereddit", "opnxng", "artemislena", "libreddit"]) {
+      if (text.toLowerCase().includes(word)) throw new Error(`${word} is still referenced in ${file}`);
+    }
+  }
 });
 
 /* ----------------------------------------------------------------- report --- */

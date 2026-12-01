@@ -186,38 +186,32 @@ its in-memory copy. Settings → Browser has a global “Remember cookies” swi
 
 ![Per-site cookie panel](docs/site-panel.png)
 
-**Reddit.** The normal `www.reddit.com` is tried first. `old.reddit.com` is
-plainer HTML, but Reddit treats it as the more bot-friendly address and blocks
-it harder, so classic is opt-in only (site panel → “Classic interface”) and the
-automatic ladder never uses it: a Reddit page that fails to load or comes back
-blocked goes straight to the readers, then to the other transport, then to the
-next relay.
+**Reddit.** Reddit traffic goes to Reddit — there is no reader/mirror detour in
+this browser. `www.reddit.com` is tried exactly as Reddit serves it; classic
+`old.reddit.com` is opt-in only (site panel → “Classic interface”), because
+Reddit treats that address as the bot-friendly one and blocks it harder.
 
-Reddit also blocks datacenter addresses outright. Two variants show up — *“whoa
-there, pardner! Your request has been blocked due to a network policy”* and
-*“You've been blocked by network security”* — and a wisp relay almost always
-runs on a blocked address. The browser recognises both by their wording
-(checked on load, then again at 0.5 s and 1.6 s, because some pages draw the
-notice late) and recovers in two steps:
+Reddit also refuses datacenter addresses outright, in two shapes — *“whoa there,
+pardner! Your request has been blocked due to a network policy”* and *“You've
+been blocked by network security”*. Both are recognised by their wording, on
+load and again at 0.5 s and 1.6 s (some Reddit pages draw the notice late), and
+answered with the only two things this browser actually controls:
 
-1. retry the same URL on the **other transport**, since Reddit's edge is far
-   more suspicious of libcurl's TLS fingerprint than of the browser's own;
-2. re-open the same path on a public **Reddit reader** (redlib), which does the
-   fetching from its own server — six instances, in order.
+1. the **TLS fingerprint** — libcurl's reads as a script to Reddit's edge, the
+   browser's does not, so a block is first retried on the browser-native
+   transport (epoxy);
+2. the **address** — a relay's IP is what Reddit is really judging, so the page
+   is then retried on the next relay from the preset list, each new one only
+   once.
 
 Recovery is throttled to one action per tab every three seconds so a dead relay
-cannot turn it into a loop, and when the list runs out the browser stops and
-explains the situation in a banner with “Try a reader” and “Relay settings”
-buttons. The same panel holds the “Reader fallback” switch
-and an “Open this page on a reader” button.
+cannot turn it into a loop. When every listed relay has been refused, the
+browser stops retrying, keeps the block page visible and explains the situation
+in a banner with “Relay settings” and “Retry” buttons.
 
-Reddit is the known hard case: its `shreddit` shell is a JavaScript + WebSocket
-app that reloads itself out of the rewrite. A failing `reddit.com` URL is
-therefore retried once on **old.reddit.com**, which is plain server-rendered
-HTML — the failure toast says what it is doing, and the Reddit tile on the new
-tab page points there from the start. If both the lightweight site and the
-second transport fail, the browser stops retrying and asks for another relay
-instead of looping.
+Reddit is still the known hard case: its `shreddit` shell is a JavaScript +
+WebSocket app that reloads itself out of the rewrite, and its blocking is
+address-based, which no amount of rewriting can change.
 
 **Calendar and notifications.** The clock on the shelf is its own target: it
 opens a month calendar with today marked plus a notification centre. Toasts fade

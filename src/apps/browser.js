@@ -80,7 +80,7 @@ export function sitePref(host) {
   const prefs = loadSitePrefs()[siteKey(host)] || {};
   /* `classic` is off by default: Reddit serves old.reddit.com more bot-hostile
      than the main site, so the normal address is tried first. */
-  return { cookies: prefs.cookies !== false, classic: prefs.classic === true, reader: prefs.reader !== false };
+  return { cookies: prefs.cookies !== false, classic: prefs.classic === true };
 }
 
 export function setSitePref(host, patch) {
@@ -98,18 +98,6 @@ async function enforceCookiePolicy() {
   if (!denied.length) return 0;
   return cookies.enforcePolicy((domain) => prefs[siteKey(domain)]?.cookies !== false);
 }
-
-/* Reddit blocks datacenter IPs outright ("whoa there, pardner"), so when a
-   relay is refused the page is re-opened on a public Reddit reader, which does
-   the fetching from its own address. */
-const REDDIT_READERS = [
-  { url: "https://redlib.privadency.com", label: "redlib.privadency.com" },
-  { url: "https://safereddit.com", label: "safereddit.com" },
-  { url: "https://redlib.freedit.eu", label: "redlib.freedit.eu" },
-  { url: "https://l.opnxng.com", label: "l.opnxng.com" },
-  { url: "https://red.artemislena.eu", label: "red.artemislena.eu" },
-  { url: "https://redlib.privacyredirect.com", label: "redlib.privacyredirect.com" },
-];
 
 const BLOCK_MARKERS = [
   "whoa there, pardner",
@@ -130,17 +118,6 @@ export function looksBlocked(text) {
 
 export function isRedditHost(host) {
   return /(^|\.)reddit\.com$/i.test(String(host || ""));
-}
-
-export function readerUrl(url, index = 0) {
-  const reader = REDDIT_READERS[((index % REDDIT_READERS.length) + REDDIT_READERS.length) % REDDIT_READERS.length];
-  try {
-    const target = new URL(url);
-    const path = `${target.pathname}${target.search}`;
-    return `${reader.url}${path === "/" ? "/" : path}`;
-  } catch {
-    return reader.url;
-  }
 }
 
 const SEARCH = {
@@ -679,8 +656,9 @@ export function mount({ body, desktop, args, win }) {
     bar.after(notice);
   }
 
-  /* Reddit answers datacenter IPs with a block page; readers fetch from their
-     own address, so a blocked page is retried there before we give up. */
+  /* Reddit answers datacenter addresses with a block page. There are only two
+     honest ways past it through this browser: speak TLS the way the browser
+     does, and come from a different address (a different relay). */
   function handleBlockedPage(tab) {
     /* load + the delayed checks can all see the same page; handle it once. */
     if (tab.blockedAt && Date.now() - tab.blockedAt < 2500) return;
@@ -692,15 +670,14 @@ export function mount({ body, desktop, args, win }) {
       statusDot.style.color = "var(--danger)";
       return;
     }
-    /* Reddit's edge is far more suspicious of libcurl's TLS than of the
-       browser's own, so try the browser-native transport once before bailing
-       out to a reader. */
+
+    /* 1. libcurl's TLS fingerprint reads as a script; the browser's does not. */
     if (!tab.transportSwitched) {
       tab.transportSwitched = true;
       const other = transportId === "curl" ? "epoxy" : "curl";
       transportId = other;
       installedWisp = null;
-      /* The relay answered fine — only the TLS fingerprint changed, so keep it. */
+      /* The relay answered fine — only the TLS fingerprint changes, so keep it. */
       saveSettings({ wispTransport: other });
       statusText.textContent = `retrying with ${TRANSPORTS[other].label}…`;
       desktop.toasts.info("Retrying with the browser's TLS", `${TRANSPORTS[other].label} looks like Chrome to Reddit instead of a script.`);
@@ -711,22 +688,45 @@ export function mount({ body, desktop, args, win }) {
       return;
     }
 
-    const tries = tab.readerTries || 0;
-    if (sitePref(host).reader && tries < REDDIT_READERS.length) {
-      tab.readerTries = tries + 1;
-      const reader = REDDIT_READERS[tries % REDDIT_READERS.length];
-      desktop.toasts.warn("Reddit blocked this relay", `Its network policy refused the request — trying ${reader.label}.`);
-      navigate(readerUrl(tab.url, tries), tab, { keepReader: true });
+    /* 2. Reddit's verdict is mostly about the address, so try another relay —
+       three of them, then stop. Cycling thirteen relays with probing between
+       each would take minutes. */
+    const MAX_RELAY_TRIES = 3;
+    const tried = tab.blockedRelays || (tab.blockedRelays = []);
+    if (!tried.includes(wispUrl)) tried.push(wispUrl);
+    const nextRelay =
+      tried.length < MAX_RELAY_TRIES
+        ? WISP_PRESETS.map((preset) => preset.url).find((url) => !tried.includes(url))
+        : null;
+    if (nextRelay) {
+      tried.push(nextRelay);
+      wispUrl = nextRelay;
+      installedWisp = null;
+      /* Trust the pick for this attempt: probing every preset first turns one
+         block page into a minute of silent relay checks. If the relay is dead
+         the ordinary failure ladder takes over. */
+      relayVerified = nextRelay;
+      saveSettings({ wispUrl: nextRelay });
+      desktop.wispState = { connected: true, url: nextRelay };
+      statusRight.textContent = `relay ${hostOf(nextRelay)}`;
+      statusText.textContent = `blocked — moving to ${hostOf(nextRelay)}…`;
+      desktop.toasts.warn("Reddit blocked that relay", `Its address is on Reddit's block list — trying ${hostOf(nextRelay)}.`);
+      const target = tab.url;
+      setTimeout(() => {
+        if (target) navigate(target, tab);
+      }, 900);
       return;
     }
+
+    /* 3. Out of moves: say so plainly and leave the operator in control. */
     statusText.textContent = "reddit blocked";
     statusDot.style.color = "var(--danger)";
     showNotice(
-      "Reddit is blocking this connection",
-      `Reddit refuses requests from the relay's address (“network policy”). Readers fetch from their own servers; you can also switch relays, or sign in through a reader.`,
+      "Reddit is blocking every relay we tried",
+      "Reddit refuses requests from these relays' addresses and from libcurl's TLS fingerprint. Another relay, or signing in with an account, is the only way through — this browser cannot change the network path.",
       [
-        { label: "Try a reader", onClick: () => navigate(readerUrl(tab.url || "https://reddit.com/", 0), tab, { keepReader: true }) },
         { label: "Relay settings", onClick: () => toggleWispPanel() },
+        { label: "Retry", onClick: () => { tab.blockedRelays = []; tab.transportSwitched = false; if (tab.url) navigate(tab.url, tab); } },
       ],
     );
   }
@@ -739,29 +739,30 @@ export function mount({ body, desktop, args, win }) {
     tab.reportedTrace = trace;
     /* One recovery action per tab per few seconds: the error page can be seen
        by the load event and by the delayed checks, and stacking transports,
-       relays and readers on top of each other just makes a mess. */
+       relays and transports on top of each other just makes a mess. */
     if (tab.ladderAt && Date.now() - tab.ladderAt < 3000) return true;
     tab.ladderAt = Date.now();
 
     const why = describeTrace(trace);
-    const readerHost =
-      REDDIT_READERS.find((reader) => hostOf(reader.url) === hostOf(tab.url || "")) ||
-      (isRedditHost(hostOf(tab.url || "")) ? { label: hostOf(tab.url || "") } : null);
-    if (readerHost && sitePref("reddit.com").reader && (tab.readerTries || 0) < REDDIT_READERS.length) {
-      tab.readerTries = (tab.readerTries || 0) + 1;
-      const next = REDDIT_READERS[tab.readerTries % REDDIT_READERS.length];
-      const onReader = REDDIT_READERS.some((reader) => hostOf(reader.url) === hostOf(tab.url || ""));
-      statusText.textContent = onReader ? `reader ${readerHost.label} failed` : "reddit did not load";
-      desktop.toasts.warn(onReader ? "Reader unavailable" : "Reddit did not load", onReader ? `Trying ${next.label}.` : `Opening ${next.label} instead.`);
-      const target = tab.url || "https://reddit.com/";
-      const tries = tab.readerTries;
-      setTimeout(() => navigate(readerUrl(target, tries), tab, { keepReader: true }), 700);
+
+    /* Already chasing Reddit across relays and this one failed too: stop and
+       hand the choice back instead of probing the whole preset list. */
+    if (isRedditHost(hostOf(tab.url || "")) && (tab.blockedRelays?.length || 0) >= 2) {
+      statusText.textContent = "reddit unreachable";
+      statusDot.style.color = "var(--danger)";
+      showNotice(
+        "Reddit is not answering through these relays",
+        "Every relay tried so far was refused or unreachable. Pick another relay by hand, or retry once the network settles.",
+        [
+          { label: "Relay settings", onClick: () => toggleWispPanel() },
+          { label: "Retry", onClick: () => { tab.blockedRelays = []; tab.transportSwitched = false; tab.ladderAt = 0; if (tab.url) navigate(tab.url, tab); } },
+        ],
+      );
       return true;
     }
-
     const fallback = isRedditHost(hostOf(tab.url || "")) ? null : siteFallback(tab.url);
-    /* Reddit gets readers, not the classic site — old.reddit.com is the address
-       Reddit watches hardest. Everything else keeps its lightweight twin. */
+    /* Reddit keeps its own address — old.reddit.com is the one it watches
+       hardest. Everything else keeps its lightweight twin. */
     const useFallback = Boolean(fallback) && !tab.usedFallback;
     const other = transportId === "curl" ? "epoxy" : "curl";
     const nextRelay = WISP_PRESETS.map((preset) => preset.url).find((url) => url !== wispUrl);
@@ -816,11 +817,10 @@ export function mount({ body, desktop, args, win }) {
   }
 
 
-  async function navigate(target, tab = tabs.find((item) => item.id === activeId), { keepReader = false } = {}) {
+  async function navigate(target, tab = tabs.find((item) => item.id === activeId)) {
     if (!tab) tab = newTab();
     let url = normalizeTarget(target, searchEngine);
     if (!url) return;
-    if (!keepReader) tab.readerTries = 0;
 
     /* Reddit's new shell is an SPA that reloads itself out of the rewrite, so
        reddit hosts go to the classic site unless the site panel says otherwise. */
@@ -859,7 +859,9 @@ export function mount({ body, desktop, args, win }) {
     statusText.textContent = "connecting relay…";
     statusDot.style.color = "var(--warn)";
 
-    if (!relayVerified) {
+    /* Mid-recovery for a blocked site, the relay was just chosen on purpose:
+       do not spend a minute probing the whole preset list again. */
+    if (!relayVerified && !tab.blockedRelays?.length) {
       const found = await findWorkingRelay(wispUrl, (text) => {
         statusText.textContent = text;
       });
@@ -1204,10 +1206,6 @@ export function mount({ body, desktop, args, win }) {
   }
 
   /* ------------------------------------------------------------ site panel --- */
-  function tabUrlFor() {
-    return tabs.find((item) => item.id === activeId)?.url || null;
-  }
-
   function activeHost() {
     const tab = tabs.find((item) => item.id === activeId);
     if (!tab?.url) return null;
@@ -1232,7 +1230,6 @@ export function mount({ body, desktop, args, win }) {
     const content = h("div", { class: "stack", style: { gap: "10px" } });
     const counter = h("div", { class: "hint" }, "checking…");
     const classicRow = h("div");
-    const readerRow = h("div");
 
     const toggleRow = (label, description, value, onChange) => {
       const state = h("span", { class: `chip${value ? " accent" : ""}` }, value ? "on" : "off");
@@ -1261,33 +1258,9 @@ export function mount({ body, desktop, args, win }) {
     const renderClassic = () => {
       if (key !== "reddit.com") {
         classicRow.replaceChildren();
-        readerRow.replaceChildren();
         return;
       }
       const current = sitePref(host).classic;
-      const readerOn = sitePref(host).reader;
-      readerRow.replaceChildren(
-        toggleRow(
-          "Reader fallback",
-          "When Reddit refuses the relay's address, reopen the page on a public reader (redlib) that fetches from its own server.",
-          readerOn,
-          (next) => {
-            setSitePref(host, { reader: next });
-            desktop.toasts.info(next ? "Reader fallback on" : "Reader fallback off", next ? "A blocked page will retry on a reader." : "Reddit block pages are shown as they are.");
-          },
-        ),
-        h(
-          "button",
-          {
-            class: "btn small",
-            type: "button",
-            style: { marginTop: "8px" },
-            onclick: () => navigate(readerUrl(tabUrlFor(host) || "https://reddit.com/", 0)),
-          },
-          icon("globe"),
-          "Open this page on a reader",
-        ),
-      );
       classicRow.replaceChildren(
         toggleRow(
           "Classic interface",
@@ -1343,7 +1316,6 @@ export function mount({ body, desktop, args, win }) {
         },
       ),
       classicRow,
-      readerRow,
       counter,
       h("div", { class: "row", style: { gap: "8px" } }, clearBtn),
     );
