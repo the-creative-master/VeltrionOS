@@ -1,0 +1,300 @@
+/* ==========================================================================
+   Windows
+   ========================================================================== */
+
+.windows-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.window {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 320px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(23, 25, 43, 0.86), rgba(12, 13, 24, 0.9));
+  backdrop-filter: blur(30px) saturate(165%);
+  -webkit-backdrop-filter: blur(30px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: var(--shadow-win);
+  pointer-events: auto;
+  overflow: hidden;
+  opacity: 0;
+  transform: scale(0.965) translateY(12px);
+  transition: opacity 0.2s var(--ease), transform 0.26s var(--ease), box-shadow 0.3s var(--ease);
+  will-change: transform, opacity;
+}
+
+.window.is-open {
+  opacity: 1;
+  transform: none;
+}
+
+.window.is-closing {
+  opacity: 0;
+  transform: scale(0.96) translateY(10px);
+  pointer-events: none;
+}
+
+.window.is-active {
+  border-color: rgba(255, 255, 255, 0.13);
+  box-shadow: 0 40px 110px -30px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.07),
+    0 0 60px -24px var(--accent-glow);
+}
+
+.window.is-active::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent), var(--accent-2), transparent);
+  opacity: 0.7;
+  z-index: 2;
+}
+
+.window.is-dragging {
+  transition: none;
+  cursor: grabbing;
+  box-shadow: 0 60px 130px -30px rgba(0, 0, 0, 0.95), 0 0 80px -30px var(--accent-glow);
+}
+
+.window.is-resizing {
+  transition: none;
+}
+
+.window.is-max {
+  border-radius: 0 0 18px 18px;
+}
+
+.window.is-minimized {
+  opacity: 0;
+  transform: scale(0.86) translateY(40px);
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------- titlebar --- */
+.titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 42px;
+  flex: 0 0 auto;
+  padding: 0 8px 0 14px;
+  cursor: grab;
+  user-select: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent);
+}
+
+.titlebar:active {
+  cursor: grabbing;
+}
+
+.win-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.win-icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--app-color, var(--accent));
+}
+
+.win-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.win-glyph {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.win-title-text {
+  font-size: 12.8px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  color: rgba(255, 255, 255, 0.82);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.win-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.win-btn {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.55);
+  transition: background 0.15s, color 0.15s;
+}
+
+.win-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.win-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+}
+
+.win-btn.close:hover {
+  background: #e11d48;
+  color: #fff;
+}
+
+.win-btn[data-act="max"] {
+  opacity: 0.9;
+}
+
+/* ----------------------------------------------------------------- body --- */
+.window-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* --------------------------------------------------------- resize grips --- */
+.resize-handle {
+  position: absolute;
+  z-index: 4;
+}
+
+.dir-n,
+.dir-s {
+  left: 12px;
+  right: 12px;
+  height: 6px;
+  cursor: ns-resize;
+}
+.dir-n {
+  top: -1px;
+}
+.dir-s {
+  bottom: -1px;
+}
+.dir-e,
+.dir-w {
+  top: 12px;
+  bottom: 12px;
+  width: 6px;
+  cursor: ew-resize;
+}
+.dir-e {
+  right: -1px;
+}
+.dir-w {
+  left: -1px;
+}
+.dir-ne,
+.dir-nw,
+.dir-se,
+.dir-sw {
+  width: 14px;
+  height: 14px;
+}
+.dir-ne {
+  top: -2px;
+  right: -2px;
+  cursor: nesw-resize;
+}
+.dir-nw {
+  top: -2px;
+  left: -2px;
+  cursor: nwse-resize;
+}
+.dir-se {
+  bottom: -2px;
+  right: -2px;
+  cursor: nwse-resize;
+}
+.dir-sw {
+  bottom: -2px;
+  left: -2px;
+  cursor: nesw-resize;
+}
+
+.snap-ghost {
+  position: absolute;
+  z-index: 8;
+  border-radius: 18px;
+  border: 1px solid var(--accent-line);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition: opacity 0.16s var(--ease), left 0.16s var(--ease), top 0.16s var(--ease),
+    width 0.16s var(--ease), height 0.16s var(--ease);
+  pointer-events: none;
+  box-shadow: inset 0 0 60px -20px var(--accent-glow);
+}
+
+/* --------------------------------------------------------- app chrome  --- */
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.app-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--stroke);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.app-toolbar .spacer {
+  flex: 1;
+}
+
+.app-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+}
+
+.app-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 12px;
+  font-size: 11px;
+  color: var(--dim);
+  border-top: 1px solid var(--stroke);
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.window-body > * {
+  min-height: 0;
+}
+
+/* Windows on another virtual desk are parked, not closed. */
+.window.is-offdesk {
+  display: none;
+}

@@ -1,0 +1,25 @@
+# systemd unit for a small VPS:
+#   sudo cp deploy/veltrion.service /etc/systemd/system/
+#   sudo systemctl enable --now veltrion
+[Unit]
+Description=Veltrion OS
+After=network.target
+
+[Service]
+Type=simple
+User=veltrion
+WorkingDirectory=/opt/veltrion
+Environment=NODE_ENV=production
+Environment=PORT=8080
+Environment=HOST=127.0.0.1
+ExecStart=/usr/bin/node server.mjs
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/veltrion
+
+[Install]
+WantedBy=multi-user.target

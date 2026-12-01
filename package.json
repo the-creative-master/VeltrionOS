@@ -1,0 +1,36 @@
+{
+  "name": "veltrion-os",
+  "private": true,
+  "version": "0.1.0-beta.1",
+  "type": "module",
+  "description": "Veltrion OS Beta 0.1 — a neon web operating system that runs entirely in your browser.",
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "postinstall": "node scripts/vendor.mjs",
+    "prepare-assets": "node scripts/vendor.mjs",
+    "dev": "node scripts/vendor.mjs && vite --host 0.0.0.0 --port 5173 --strictPort",
+    "build": "node scripts/vendor.mjs && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "start": "node server.mjs",
+    "serve": "node server.mjs"
+  },
+  "dependencies": {
+    "@mercuryworkshop/bare-mux": "2.1.9",
+    "@mercuryworkshop/epoxy-transport": "2.1.29",
+    "@mercuryworkshop/scramjet": "1.1.0",
+    "fengari": "^0.1.4",
+    "fengari-web": "^0.1.4",
+    "luau-web": "^1.5.1",
+    "pyodide": "^314.0.8",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@mercuryworkshop/libcurl-transport": "^2.0.6",
+    "fake-indexeddb": "^6.2.8",
+    "jsdom": "^31.0.1",
+    "vite": "^8.4.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

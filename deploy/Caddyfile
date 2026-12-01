@@ -1,0 +1,6 @@
+# Caddy: automatic HTTPS in front of the Node server.
+#   caddy run --config deploy/Caddyfile
+veltrion.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+}

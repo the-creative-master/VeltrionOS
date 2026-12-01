@@ -1,1 +1,263 @@
-# VeltrionOS
+# Veltrion OS
+
+**Beta 0.1** — a desktop that lives in a browser tab: neon window manager, virtual filesystem,
+code runtimes for eight languages, a GitHub marketplace and a real proxy browser
+(**Veltriax**) that reaches the internet through a wisp relay.
+
+**Inspired by AnuraOS.** Built from scratch — different shell, different apps,
+different engine wiring.
+
+![Veltrion OS desktop](docs/desktop.png)
+
+<p>
+  <img src="docs/datepanel.png" alt="Calendar and notification centre" width="49%">
+  <img src="docs/shortcuts.png" alt="Keyboard shortcut sheet" width="49%">
+</p>
+
+## Run it
+
+```bash
+npm install      # also vendors the proxy/runtime bundles into public/
+npm run dev      # http://localhost:5173  (hot reload)
+npm run build    # static build in dist/
+npm start        # http://localhost:8080  (serve the build the way production does)
+npm run smoke    # headless jsdom smoke test (setup → desktop → apps → runtimes)
+```
+
+## Deploy
+
+Veltrion is a single-page app plus a service worker, so it needs **HTTPS** (or
+`localhost`) and a path the worker can claim. Two shapes ship.
+
+**A Node server at the root** — the recommended deployment, because the worker
+owns `/` and gets the headers a browser OS wants:
+
+```bash
+npm ci
+npm run build
+PORT=8080 npm start        # node server.mjs — no dependencies
+```
+
+`server.mjs` serves `dist/` with the pieces a browser OS needs: `application/wasm`
+for the runtimes, `Service-Worker-Allowed: /` on `sw.js`, revalidation for HTML
+and JS, immutable caching for hashed `/assets/*`, brotli/gzip, a SPA fallback for
+deep links, `GET`-only handling, path-traversal protection and `/__health` for
+platform health checks.
+
+**GitHub Pages (project site)** — the build learns its mount from `BASE_PATH`, so
+`https://user.github.io/VeltrionOS/` works: the worker registers at `/VeltrionOS/`
+and claims that scope, and every vendored runtime (`scram/`, `appfs/`, `pyodide/`,
+`luau/` …) and the proxy route move with it. `.github/workflows/pages.yml` builds
+and publishes on every push to `main`; locally it is the same command:
+
+```bash
+BASE_PATH=/VeltrionOS/ npm run build     # trailing slash, matches the repo name
+```
+
+A user site (`user.github.io`) or a custom domain keeps the default `/`. Because
+Pages cannot set response headers, the worker is limited to its own folder —
+which is exactly the mount, so nothing else is needed. The proxy browser still
+needs a wisp relay, which is a WebSocket the relay must allow from the page's
+origin; if a relay refuses, the relay panel has twelve alternatives.
+
+**Docker**
+
+```bash
+docker build -t veltrion-os .
+docker run -p 8080:8080 veltrion-os
+```
+
+**Render / Railway / Fly** — point them at this repo. `render.yaml` is included;
+Railway and Fly detect the `Dockerfile`, or use `npm ci && npm run build` with
+start command `npm start`. Health check path: `/__health`.
+
+**A VPS** — run the unit in `deploy/veltrion.service` and put Caddy
+(`deploy/Caddyfile`) or nginx (`deploy/nginx.conf`) in front for TLS. Both sample
+configs assume the Node process on `127.0.0.1:8080`.
+
+**Static hosts** — Cloudflare Pages, Netlify, Vercel and GitHub Pages all work at
+a root or in a subfolder; set `BASE_PATH` to the mount (`/`, or `/veltrion/`).
+Only the Node server can add the `Service-Worker-Allowed` header, but that is
+only needed when the worker must reach *above* its own folder.
+
+Verify a deployment the way CI would:
+
+```bash
+node scripts/verify-deploy.mjs https://your-host.example   # needs Chromium + puppeteer-core
+```
+
+First launch plays a WebGL boot sequence, then the setup wizard asks for an
+accent, a wallpaper, a username and a password. It ends by handing you a
+recovery key (`VELT-XXXXX-XXXXX-XXXXX`) plus a one-year cookie beacon, so a
+cleared browser is annoying but never fatal: type the key on the lock screen
+and the profile comes back.
+
+## What's inside
+
+| App | What it does |
+| --- | --- |
+| Files | Browse the virtual FS (`/home/<user>`), open anything, HTML/JS run in place |
+| Code Studio | Write + run HTML, HTML/CSS/JS bundles, JavaScript, Node.js, Python (Pyodide), Lua 5.3 (fengari), Luau (wasm), TypeScript, Markdown — then publish as a desktop app. Opens in the language you asked for (the launcher and marketplace language cards pass it through) and remembers the last one |
+| Marketplace | Import any GitHub repo (`owner/repo`, `@branch`, `/subfolder`) as an app, flatten it to one file, or browse curated shelves — with a blunt warning that most repos are not runnable as shipped |
+| Terminal | `vsh`: ls/cd/cat/write/mkdir/rm/mv/cp/tree/open/apps/run/py/lua/install/theme/wallpaper/wisp/ps/kill/neofetch |
+| Veltriax | Scramjet 1.1 + bare-mux over any wisp relay, with a switchable TLS transport (libcurl.js by default, epoxy if you want speed), multi-tab, 13 relay presets ordered by the community reliability list, bookmarks, history, per-relay latency test and automatic relay failover |
+| Settings | Theme accents, six procedural wallpapers, password, recovery key, backup/restore, danger zone |
+| Paint | Brush, eraser, line, rectangle, ellipse, flood fill and eyedropper; 12-swatch palette plus a colour picker, brush size, undo/redo, opens any picture from the FS and saves PNGs into `/Pictures` |
+| Others | Calculator (no `eval`), Text Editor, Task Manager, Media, About |
+
+### Imported repos run as real sites
+
+An imported repo is not flattened to its entry page. The whole tree is written
+to `/apps/<id>/` with its folders intact and served by the service worker from
+`/appfs/<id>/…`, so relative `src`/`href`, ES module imports, `fetch()` and
+`url()` in stylesheets all resolve next to the page they belong to. Entry
+detection prefers a root `index.html`, then `dist/`, `build/`, `public/`, `www/`
+and `src/`, follows `package.json` for Node apps, and the install card warns
+before you commit when the chosen page is a bundler shell or points at files the
+snapshot does not contain. Root-absolute URLs (`/style.css`, `fetch("/data.json")`)
+are rebased onto the app prefix, and if a service worker is unavailable the host
+inlines the app's own CSS/JS/images into one document instead of showing a
+blank frame.
+
+### One file, no dependencies
+
+The Marketplace can also **install as one file**. `src/apps/marketplace/bundle.js`
+walks everything the entry page actually reaches and flattens it into a single
+`index.html`:
+
+- stylesheets inline, including nested `@import` and `url()` assets as data URLs
+- the ES module graph becomes `data:` module URLs, so `import`/`export` and
+  dynamic `import()` still work — with a real scanner, so strings and comments
+  never look like syntax
+- `import "./style.css"` (the Vite idiom that breaks plain browsers) becomes a
+  style injector
+- `new URL("./x", import.meta.url)` and `fetch("./data.json")` are re-pointed at
+  embedded data, and `public/`, `static/` and `assets/` roots are probed for
+  root-relative references
+- bare packages (`three`, `@huggingface/transformers`) cannot exist without
+  `node_modules`, so they are reported instead of shipped broken
+
+Any installed app can be flattened from its ⋯ menu, and the app toolbar's
+package button writes `/home/<user>/Projects/<app>-single.html`. Tested against a
+189 MB repo whose `app.js` begins with `import './style.css'`: 37 files became a
+12 MB `index.html` that boots on its own.
+
+The shell follows a real desktop rather than a floating dock: a full-width
+shelf with a nine-dot launcher, centred app tiles, a running dot under every
+open app (a pill under the focused one), hover labels, and a status cluster on
+the right — network, volume, battery, stacked clock and profile — that opens a
+quick-settings bubble with tiles, sliders, accent swatches and power controls.
+Night light is a real display filter; Do not disturb really silences toasts.
+
+Small screens are first-class: below 900px windows open as full-bleed sheets
+(no drag/resize), app sidebars collapse into scrollable strips, the launch and
+quick-settings panels become full-width sheets, the dock scrolls with a fade
+mask, and the setup wizard reflows to one column.
+
+**Home screen.** The desktop is furnished, not empty: shortcuts sit in a column
+on the left (Files, Veltriax, Terminal, Text Editor, Paint, Settings to start),
+and a widget rail on the right carries the clock and date, a storage meter, the
+four most recently changed files under your home folder, and live system
+counters with Tasks/Settings buttons. Shortcuts are data — right-click one to
+open or remove it, right-click any app in the launcher to add it, and the layout
+is stored in `veltrion.desktop.v1`, so it comes back after a reload. The rail
+polls the filesystem, so saving in Paint updates storage and recent files
+without a refresh; the desktop's own context menu has a **Desktop widgets**
+toggle that hides it. On phones the rail folds away and the shortcuts become a
+four-column grid.
+
+![The home screen](docs/home.png)
+
+**Desks.** Virtual workspaces live in the window manager: each window belongs to
+one, and switching desks parks the others instead of closing them. The shelf has
+a desk chip; `Ctrl+Alt+←/→` cycles, `Ctrl+Alt+1…6` jumps, `Ctrl+Alt+Shift+←/→`
+sends the focused window to the next desk and `Ctrl+Alt+N` creates one.
+
+**Window snapping.** `Super + ←/→` tiles the focused window into a half,
+`Super + ↑` maximizes and `Super + ↓` restores. Tapping `Super` on its own still
+opens the launcher — the panel waits for the key release, so a combo never
+flashes it first.
+
+![Two snapped windows](docs/snap.png)
+
+**Session.** The windows on screen are written to `veltrion.session.v1` a moment
+after anything changes — opening, closing, moving, resizing, minimising — and
+reopened on the next load with the same geometry, the same minimise state and
+the app's launch arguments (Files comes back at the folder it was showing). It
+survives a reload, a lock and a crash; Settings → System → Session turns it off
+or forgets the saved layout.
+
+![Session restored after a reload](docs/session.png)
+
+**Proxy transports.** Scramjet only rewrites URLs — the TLS client that actually
+opens the connection is a bare-mux transport, and it decides whether a site
+loads. Epoxy is a Rust HTTP/2 client: fast, but big sites (YouTube, Cloudflare)
+reset its streams with `PROTOCOL_ERROR`. The browser therefore ships
+**libcurl.js** as the default transport, which uses curl's own HTTP stack and TLS
+fingerprint, and keeps epoxy as a one-click alternative in the relay panel
+(and in Settings → Browser). A page that fails on one transport is retried once
+on the other automatically.
+
+![Relay panel with the transport switch](docs/relay.png)
+
+![Paint](docs/paint.png)
+
+**Downloads.** Scramjet intercepts responses that are clearly files
+(`content-disposition: attachment`, or a non-document MIME type) and hands them
+to the app instead of navigating to them. Veltriax writes them straight into
+`/Downloads` on the virtual filesystem with their original MIME type, so they
+open in Files like anything else, and a toast names the file and size.
+
+**Speed and recovery.** Relay probes are raced three at a time, so a dead relay
+costs one timeout instead of one per server; the engine and transport are warmed
+when the browser mounts, so the first address you type does not pay for the
+download; and a failing page walks a short ladder — lightweight site, other
+transport, next relay — before it stops and asks you to pick one.
+
+**Cookies.** The proxy keeps its own cookie jar — Scramjet's `$scramjet`
+IndexedDB record, keyed `domain@path@name` — so a sign-in survives reloads and
+new tabs. The **site chip** in the toolbar opens the per-site panel: a cookie
+switch, the number of cookies stored for that host, and a clear button. Turning
+the switch off empties that site's jar immediately *and* after every page load,
+which is enforced by rewriting the jar and telling the service worker to drop
+its in-memory copy. Settings → Browser has a global “Remember cookies” switch
+(off = a clean jar every time the browser opens) and a “Clear jar now” button.
+
+![Per-site cookie panel](docs/site-panel.png)
+
+**Blocked pages.** Big sites answer proxy traffic with a *“blocked by network
+security”* page. Both common wordings are recognised, on load and again at 0.5 s
+and 1.6 s (some pages draw the notice late), and answered with the only two
+things this browser actually controls:
+
+1. the **TLS fingerprint** — libcurl's reads as a script to a bot filter, the
+   browser's does not, so a block is first retried on the browser-native
+   transport (epoxy);
+2. the **address** — the relay's IP is usually the real reason, so the page is
+   then retried on the next relay from the preset list, up to three.
+
+Recovery is throttled to one action per tab every three seconds so a dead relay
+cannot turn it into a loop. When the relays run out, the browser stops, keeps
+the block page visible and explains the situation in a banner with “Relay
+settings” and “Retry” buttons.
+
+**Calendar and notifications.** The clock on the shelf is its own target: it
+opens a month calendar with today marked plus a notification centre. Toasts fade
+on their own but stay in that list until you dismiss or clear them, so nothing
+important disappears while you are looking elsewhere.
+
+Keyboard: `Super` / `Ctrl+Space` launcher, `Alt+Tab` cycle, `Ctrl+W` close,
+`Alt+F4` close or power menu, `Ctrl+/` shortcut sheet, `Ctrl+Alt+L` lock,
+`Ctrl+Alt+T` terminal, `Ctrl+S` save and `Ctrl+Enter` run in Studio.
+
+## How it fits together
+
+- `src/core` — DOM helpers, icons, IndexedDB store, PBKDF2 accounts, VFS, window manager.
+- `src/shell` — desktop session: wallpaper, taskbar, launcher, quick settings, lock screen, toasts.
+- `src/apps` — every built-in app is a lazily loaded ES module; `src/apps/runtimes` holds the language backends.
+- `public/sw.js` — service worker: `/scram/service/*` (proxy — it loads the scramjet config from IndexedDB before routing, because the message the controller posts only reaches the worker's own field, not the rewriter), `/appfs/<id>/*` (installed apps), `/vfs/<path>` (raw files with correct MIME).
+- `public/{scram,baremux,epoxy,libcurl,pyodide,luau,fengari}` — vendored by `scripts/vendor.mjs`, kept out of the app bundle. `public/libcurl/veltrion.mjs` is a thin adapter: bare-mux 2.x passes request headers as an object and expects response headers as a record, while the released transport iterates both as pairs.
+
+Everything is local: no server, no accounts service. Data lives in IndexedDB,
+the UI state in localStorage, and the password only as a PBKDF2-SHA256 verifier
+(160k iterations). Export a `.veltrion.json` backup from Settings to move it.
