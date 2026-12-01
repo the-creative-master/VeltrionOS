@@ -764,7 +764,8 @@ await checkAsync("site preferences drive cookies and classic Reddit", async () =
   if (siteKey("www.example.com") !== "example.com") throw new Error("www is not stripped");
 
   const defaults = sitePref("www.example.com");
-  if (!defaults.cookies || !defaults.classic) throw new Error("defaults should be permissive");
+  if (!defaults.cookies || !defaults.reader) throw new Error("cookies and the reader fallback default to on");
+  if (defaults.classic) throw new Error("classic Reddit must be opt-in — the main site is tried first");
 
   setSitePref("www.example.com", { cookies: false });
   if (sitePref("example.com").cookies !== false) throw new Error("preference did not stick");

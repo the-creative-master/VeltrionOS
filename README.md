@@ -186,9 +186,12 @@ its in-memory copy. Settings → Browser has a global “Remember cookies” swi
 
 ![Per-site cookie panel](docs/site-panel.png)
 
-**Reddit.** `reddit.com` and `www.reddit.com` are routed to `old.reddit.com` by
-default, because the new `shreddit` shell is a JavaScript + WebSocket app that
-reloads itself out of the rewrite while the classic site is plain HTML.
+**Reddit.** The normal `www.reddit.com` is tried first. `old.reddit.com` is
+plainer HTML, but Reddit treats it as the more bot-friendly address and blocks
+it harder, so classic is opt-in only (site panel → “Classic interface”) and the
+automatic ladder never uses it: a Reddit page that fails to load or comes back
+blocked goes straight to the readers, then to the other transport, then to the
+next relay.
 
 Reddit also blocks datacenter addresses outright — the page reads *“whoa
 there, pardner! Your request has been blocked due to a network policy”* — and

@@ -76,7 +76,9 @@ export function siteKey(host) {
 
 export function sitePref(host) {
   const prefs = loadSitePrefs()[siteKey(host)] || {};
-  return { cookies: prefs.cookies !== false, classic: prefs.classic !== false, reader: prefs.reader !== false };
+  /* `classic` is off by default: Reddit serves old.reddit.com more bot-hostile
+     than the main site, so the normal address is tried first. */
+  return { cookies: prefs.cookies !== false, classic: prefs.classic === true, reader: prefs.reader !== false };
 }
 
 export function setSitePref(host, patch) {
@@ -708,18 +710,23 @@ export function mount({ body, desktop, args, win }) {
     tab.reportedTrace = trace;
 
     const why = describeTrace(trace);
-    const readerHost = REDDIT_READERS.find((reader) => hostOf(reader.url) === hostOf(tab.url || ""));
+    const readerHost =
+      REDDIT_READERS.find((reader) => hostOf(reader.url) === hostOf(tab.url || "")) ||
+      (isRedditHost(hostOf(tab.url || "")) ? { label: hostOf(tab.url || "") } : null);
     if (readerHost && sitePref("reddit.com").reader && (tab.readerTries || 0) < REDDIT_READERS.length) {
       tab.readerTries = (tab.readerTries || 0) + 1;
       const next = REDDIT_READERS[tab.readerTries % REDDIT_READERS.length];
-      statusText.textContent = `reader ${readerHost.label} failed`;
-      desktop.toasts.warn("Reader unavailable", `Trying ${next.label}.`);
+      const onReader = REDDIT_READERS.some((reader) => hostOf(reader.url) === hostOf(tab.url || ""));
+      statusText.textContent = onReader ? `reader ${readerHost.label} failed` : "reddit did not load";
+      desktop.toasts.warn(onReader ? "Reader unavailable" : "Reddit did not load", onReader ? `Trying ${next.label}.` : `Opening ${next.label} instead.`);
       navigate(readerUrl(tab.url || "https://reddit.com/", tab.readerTries), tab, { keepReader: true });
       return true;
     }
 
-    const fallback = siteFallback(tab.url);
-    const useFallback = Boolean(fallback) && !tab.usedFallback && sitePref(new URL(fallback.url).hostname).classic;
+    const fallback = isRedditHost(hostOf(tab.url || "")) ? null : siteFallback(tab.url);
+    /* Reddit gets readers, not the classic site — old.reddit.com is the address
+       Reddit watches hardest. Everything else keeps its lightweight twin. */
+    const useFallback = Boolean(fallback) && !tab.usedFallback;
     const other = transportId === "curl" ? "epoxy" : "curl";
     const nextRelay = WISP_PRESETS.map((preset) => preset.url).find((url) => url !== wispUrl);
     const plan = useFallback
@@ -1239,8 +1246,8 @@ export function mount({ body, desktop, args, win }) {
       );
       classicRow.replaceChildren(
         toggleRow(
-          "Classic Reddit",
-          "old.reddit.com is plain HTML and works through the proxy; the new shell rarely survives.",
+          "Classic interface",
+          "Off: reddit.com as Reddit serves it. On: old.reddit.com — plainer HTML, but Reddit blocks it harder.",
           current,
           (next) => {
             setSitePref(host, { classic: next });
