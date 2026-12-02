@@ -259,6 +259,29 @@ await checkAsync("home folder was seeded", async () => {
   }
 });
 
+/* exit locations */
+await checkAsync("exit locations rewrite a proxied page's own place", async () => {
+  const { LOCATIONS, locationById, zoneLabel, installLocationHooks } = await import("../src/apps/browser-location.js");
+  if (LOCATIONS.length < 6) throw new Error(`only ${LOCATIONS.length} locations`);
+  const tokyo = locationById("tokyo");
+  if (!tokyo || tokyo.tz !== "Asia/Tokyo") throw new Error("Tokyo preset missing");
+  const summer = new Date("2026-06-01T00:00:00Z");
+  if (zoneLabel(tokyo, summer) !== "UTC+09:00") throw new Error(`Tokyo prints ${zoneLabel(tokyo, summer)}`);
+  if (zoneLabel(locationById("london"), summer) !== "UTC+01:00") throw new Error("London should be BST in June");
+
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const win = frame.contentWindow;
+  installLocationHooks(win, tokyo);
+  if (Math.abs(win.Date.prototype.getTimezoneOffset() + 540) > 1) throw new Error("clock offset not rewritten");
+  if (win.Intl.DateTimeFormat.prototype.resolvedOptions.call(new win.Intl.DateTimeFormat()).timeZone !== "Asia/Tokyo")
+    throw new Error("Intl timezone not rewritten");
+  const position = await new Promise((resolve) => win.navigator.geolocation.getCurrentPosition(resolve, () => resolve(null)));
+  if (!position || Math.abs(position.coords.latitude - tokyo.lat) > 0.001) throw new Error("geolocation not rewritten");
+  if (installLocationHooks(win, tokyo) !== false) throw new Error("hooks should be installed once");
+  frame.remove();
+});
+
 /* 2. desktop */
 let desktop;
 await checkAsync("desktop mounts", async () => {

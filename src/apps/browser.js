@@ -11,6 +11,7 @@ import { getSettings, saveSettings, uid } from "../core/store.js";
 import { formatBytes } from "../core/dom.js";
 import * as fs from "../core/fs.js";
 import * as cookies from "../core/cookies.js";
+import { LOCATIONS, locationById, installLocationHooks, zoneLabel } from "./browser-location.js";
 import { publicUrl, appRoute } from "../core/public-url.js";
 
 /* The proxy route lives under the mount, so the worker and the page agree on it
@@ -323,6 +324,9 @@ export function mount({ body, desktop, args, win }) {
   const settings = getSettings();
   let searchEngine = settings.searchEngine || "duckduckgo";
   let wispUrl = settings.wispUrl || WISP_PRESETS[0].url;
+  /* Exit location: which place the proxied pages think they are in. */
+  let exitLocationId = settings.exitLocation || "";
+  let matchLocationApis = settings.matchLocationApis !== false;
   let transportId = TRANSPORTS[settings.wispTransport] ? settings.wispTransport : "curl";
   let relayVerified = null;
   let sitePanel = null;
@@ -402,6 +406,21 @@ export function mount({ body, desktop, args, win }) {
     icon("shield"),
     "site",
   );
+  const locationChip = h(
+    "button",
+    { class: "chip", type: "button", title: "Exit location", onclick: () => toggleLocationPanel() },
+    icon("globe"),
+    "location",
+  );
+  function renderLocationChip() {
+    const location = locationById(exitLocationId);
+    locationChip.replaceChildren(icon("globe"), location ? location.city : "location");
+    locationChip.classList.toggle("accent", Boolean(location));
+    locationChip.title = location
+      ? `Exit location: ${location.city}, ${location.country}`
+      : "Exit location: wherever your network is";
+  }
+  renderLocationChip();
   const menuBtn = h("button", { class: "icon-btn", type: "button", title: "Menu", onclick: (event) => openMenu(event) }, icon("dots"));
 
   const bar = h(
@@ -412,6 +431,7 @@ export function mount({ body, desktop, args, win }) {
     reloadBtn,
     homeBtn,
     h("div", { class: "omni" }, icon("search"), omni, starBtn),
+    locationChip,
     siteChip,
     shieldChip,
     menuBtn,
@@ -857,7 +877,10 @@ export function mount({ body, desktop, args, win }) {
             updateNavState(tab);
           }
           if (!tab.loading) {
-            const title = frame.contentDocument?.title;
+            /* The frame is same-origin, so the page's own window can be told where
+           it is meant to be before anything else touches it. */
+        applyLocationTo(frame.contentWindow);
+        const title = frame.contentDocument?.title;
             if (title) {
               tab.title = title;
               renderTabStrip();
@@ -974,11 +997,152 @@ export function mount({ body, desktop, args, win }) {
     wispPanel = null;
   }
 
+  /* ---------------------------------------------------------- location --- */
+  function activeLocation() {
+    return matchLocationApis ? locationById(exitLocationId) : null;
+  }
+
+  function applyLocationTo(win) {
+    const location = activeLocation();
+    if (!location || !win) return;
+    try {
+      installLocationHooks(win, location);
+    } catch {
+      /* a page that replaces its own window object is simply left alone */
+    }
+  }
+
+  let locationPanel = null;
+
+  function closeLocationPanel() {
+    locationPanel?.remove();
+    locationPanel = null;
+  }
+
+  function toggleLocationPanel() {
+    if (locationPanel) {
+      closeLocationPanel();
+      return;
+    }
+    closeWispPanel();
+    closeSitePanel();
+
+    const hint = h(
+      "div",
+      { class: "hint", style: { marginBottom: "10px" } },
+      "Traffic leaves from the wisp relay's address; the browser's own GPS and clock answer for the same place. Both can be changed here.",
+    );
+
+    const matchLine = h(
+      "label",
+      { class: "checkline", style: { marginBottom: "10px" } },
+      h("input", {
+        type: "checkbox",
+        checked: matchLocationApis,
+        onchange: (event) => {
+          matchLocationApis = event.target.checked;
+          saveSettings({ matchLocationApis });
+          renderLocationChip();
+          refreshTabs();
+          selection.render();
+          if (!matchLocationApis && locationById(exitLocationId)) {
+            desktop.toasts.info(
+              "Location left to the machine",
+              "Open pages keep the answer they already got — reload a page to drop the override.",
+            );
+          }
+        },
+      }),
+      h("span", {}, "Match timezone and GPS to this location"),
+    );
+
+    const choose = (id) => {
+      exitLocationId = id;
+      saveSettings({ exitLocation: id });
+      renderLocationChip();
+      refreshTabs();
+      selection.render();
+      const location = locationById(id);
+      desktop.toasts.info(
+        location ? `You appear to be in ${location.city}` : "Location left alone",
+        location
+          ? `Pages get ${zoneLabel(location)} and ${location.lat.toFixed(2)}, ${location.lon.toFixed(2)}. The relay decides the network address.`
+          : "Pages see the machine's own timezone and position. The relay still decides the network address.",
+      );
+    };
+
+    function refreshTabs() {
+      for (const tab of tabs) applyLocationTo(tab.frame?.contentWindow);
+    }
+
+    const selection = {
+      render() {
+        list.replaceChildren(
+          h(
+            "button",
+            {
+              class: `wisp-option${exitLocationId ? "" : " active"}`,
+              type: "button",
+              onclick: () => choose(""),
+            },
+            icon(exitLocationId ? "globe" : "check"),
+            h("span", { class: "grow" }, "No change"),
+            h("span", { class: "lat" }, "this machine"),
+          ),
+          ...LOCATIONS.map((location) =>
+            h(
+              "button",
+              {
+                class: `wisp-option${exitLocationId === location.id ? " active" : ""}`,
+                type: "button",
+                onclick: () => choose(location.id),
+              },
+              icon(exitLocationId === location.id ? "check" : "globe"),
+              h("span", { class: "grow" }, location.city),
+              h("span", { class: "lat" }, `${zoneLabel(location)}`),
+            ),
+          ),
+        );
+      },
+    };
+
+    const list = h("div", { class: "stack", style: { gap: "2px", maxHeight: "220px", overflow: "auto" } });
+    selection.render();
+
+    locationPanel = h(
+      "div",
+      { class: "wisp-panel" },
+      h(
+        "div",
+        { class: "row between", style: { marginBottom: "10px" } },
+        h("b", { style: { fontSize: "12.5px" } }, "Exit location"),
+        h("button", { class: "icon-btn", type: "button", onclick: closeLocationPanel, "aria-label": "Close" }, icon("close")),
+      ),
+      hint,
+      matchLine,
+      h("div", { class: "wisp-label" }, "Appear to be in"),
+      list,
+      h(
+        "div",
+        { class: "row", style: { gap: "6px", marginTop: "12px" } },
+        h(
+          "button",
+          { class: "btn small", type: "button", onclick: () => { closeLocationPanel(); toggleWispPanel(); } },
+          icon("globe"),
+          "Relay settings",
+        ),
+        h("span", { class: "hint", style: { fontSize: "10.5px" } }, `relay ${hostOf(wispUrl)}`),
+      ),
+    );
+    bar.after(locationPanel);
+  }
+
   async function toggleWispPanel() {
     if (wispPanel) {
       closeWispPanel();
       return;
     }
+    closeLocationPanel();
     const customInput = h("input", { class: "input", placeholder: "wss://your-relay.example/wisp/", value: wispUrl });
     const status = h("div", { class: "hint" }, "Pick a relay, or host your own with wisp-js.");
 
@@ -1155,6 +1319,7 @@ export function mount({ body, desktop, args, win }) {
       closeSitePanel();
       return;
     }
+    closeLocationPanel();
     const host = activeHost();
     if (!host) {
       desktop.toasts.info("No site yet", "Open a page first, then you can set cookies for it.");
