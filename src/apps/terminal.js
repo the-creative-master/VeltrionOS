@@ -388,7 +388,7 @@ export function mount({ body, desktop, win }) {
       writeRaw(bannerEl(true));
       const rows = [
         ["user", `${username}@veltrion`],
-        ["os", "Veltrion OS Beta 0.1.5.1 (neon kernel)"],
+        ["os", "Veltrion OS Beta 0.1.5.2 (neon kernel)"],
         ["shell", "vsh 1.0"],
         ["wm", "veltrion-wm"],
         ["theme", getSettings().theme],
@@ -481,7 +481,7 @@ export function mount({ body, desktop, win }) {
       "div",
       { style: { marginBottom: "8px" } },
       bannerEl(),
-      h("div", { class: "dim" }, "Veltrion OS Beta 0.1.5.1 · neon kernel · type “help” for commands"),
+      h("div", { class: "dim" }, "Veltrion OS Beta 0.1.5.2 · neon kernel · type “help” for commands"),
       h("div", { class: "dim" }, `home: ${home} · storage: ${formatBytes(0)} free to grow`),
     ),
   );

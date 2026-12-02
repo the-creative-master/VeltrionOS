@@ -13,6 +13,7 @@ import * as fs from "../core/fs.js";
 import * as cookies from "../core/cookies.js";
 import { LOCATIONS, locationById, installLocationHooks, zoneLabel } from "./browser-location.js";
 import { publicUrl, appRoute } from "../core/public-url.js";
+import { showMenu } from "../shell/menu.js";
 
 /* The proxy route lives under the mount, so the worker and the page agree on it
    whether the app owns the origin or sits in a subfolder. */
@@ -1422,47 +1423,45 @@ export function mount({ body, desktop, args, win }) {
   function openMenu(event) {
     const x = event.clientX - 180;
     const y = event.clientY + 12;
-    import("../shell/menu.js").then(({ showMenu }) => {
-      showMenu(x, y, [
-        { label: "New tab", icon: "plus", shortcut: "Ctrl+T", onClick: () => newTab() },
-        { label: "Reload", icon: "refresh", onClick: () => reload() },
-        { separator: true },
-        {
-          label: "Search engine…",
-          icon: "search",
-          onClick: () => {
-            const next = Object.keys(SEARCH).find((key) => key !== searchEngine) || "duckduckgo";
-            searchEngine = searchEngine === "duckduckgo" ? "google" : "duckduckgo";
-            saveSettings({ searchEngine });
-            desktop.toasts.info("Search engine", SEARCH[searchEngine].label);
-          },
+    showMenu(x, y, [
+      { label: "New tab", icon: "plus", shortcut: "Ctrl+T", onClick: () => newTab() },
+      { label: "Reload", icon: "refresh", onClick: () => reload() },
+      { separator: true },
+      {
+        label: "Search engine…",
+        icon: "search",
+        onClick: () => {
+          const next = Object.keys(SEARCH).find((key) => key !== searchEngine) || "duckduckgo";
+          searchEngine = searchEngine === "duckduckgo" ? "google" : "duckduckgo";
+          saveSettings({ searchEngine });
+          desktop.toasts.info("Search engine", SEARCH[searchEngine].label);
         },
-        { label: "Relay settings", icon: "globe", onClick: () => toggleWispPanel() },
-        { label: "Site settings (cookies)", icon: "shield", onClick: () => toggleSitePanel() },
-        { label: "History", icon: "history", onClick: () => showHistory() },
-        { label: "Bookmarks", icon: "star", onClick: () => showBookmarks() },
-        { separator: true },
-        {
-          label: "Open current page in a real tab",
-          icon: "external",
-          onClick: () => {
-            const tab = tabs.find((item) => item.id === activeId);
-            if (tab?.url) window.open(tab.url, "_blank", "noopener");
-            else desktop.toasts.info("Nothing to open", "Load a page first.");
-          },
+      },
+      { label: "Relay settings", icon: "globe", onClick: () => toggleWispPanel() },
+      { label: "Site settings (cookies)", icon: "shield", onClick: () => toggleSitePanel() },
+      { label: "History", icon: "history", onClick: () => showHistory() },
+      { label: "Bookmarks", icon: "star", onClick: () => showBookmarks() },
+      { separator: true },
+      {
+        label: "Open current page in a real tab",
+        icon: "external",
+        onClick: () => {
+          const tab = tabs.find((item) => item.id === activeId);
+          if (tab?.url) window.open(tab.url, "_blank", "noopener");
+          else desktop.toasts.info("Nothing to open", "Load a page first.");
         },
-        {
-          label: "Clear history",
-          icon: "trash",
-          danger: true,
-          onClick: () => {
-            browsing = [];
-            saveJSON("veltrion.history", browsing);
-            desktop.toasts.info("History cleared", "Browsing history deleted.");
-          },
+      },
+      {
+        label: "Clear history",
+        icon: "trash",
+        danger: true,
+        onClick: () => {
+          browsing = [];
+          saveJSON("veltrion.history", browsing);
+          desktop.toasts.info("History cleared", "Browsing history deleted.");
         },
+      },
       ]);
-    });
   }
 
   function showHistory() {

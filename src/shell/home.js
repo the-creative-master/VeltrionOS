@@ -10,6 +10,7 @@ import { icon } from "../core/icons.js";
 import { getSettings } from "../core/store.js";
 import { APPS, getAppDef } from "../apps/registry.js";
 import { appIconEl } from "./taskbar.js";
+import { showMenu } from "./menu.js";
 import * as fs from "../core/fs.js";
 
 const SHORTCUTS_KEY = "veltrion.desktop.v1";
@@ -88,8 +89,7 @@ export function createHome(desktop) {
             oncontextmenu: (event) => {
               event.preventDefault();
               event.stopPropagation();
-              import("./menu.js").then(({ showMenu }) => {
-                showMenu(event.clientX, event.clientY, [
+              showMenu(event.clientX, event.clientY, [
                   { label: "Open", icon: "external", onClick: () => openShortcut(item) },
                   {
                     label: "Remove from desktop",
@@ -102,7 +102,6 @@ export function createHome(desktop) {
                     },
                   },
                 ]);
-              });
             },
           },
           app

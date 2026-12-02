@@ -1,8 +1,8 @@
 export const VERSION = {
   name: "Veltrion OS",
-  short: "0.1.5.1 beta",
-  full: "Beta 0.1.5.1 (build 0151)",
-  kernel: "veltrion-neon 0.1.5.1-beta",
+  short: "0.1.5.2 beta",
+  full: "Beta 0.1.5.2 (build 0152)",
+  kernel: "veltrion-neon 0.1.5.2-beta",
   released: "2026-11-30",
 };
 
@@ -52,6 +52,16 @@ export const FEATURES = [
 ];
 
 export const CHANGELOG = [
+  {
+    version: "0.1.5.2 beta",
+    date: "2026-12-01",
+    notes: [
+      "Deprecation sweep: the build and dev server no longer print a single warning.",
+      "Vite 8 pre-bundles with Rolldown, so the deprecated optimizeDeps.esbuildOptions is gone instead of warning on every run.",
+      "The menu and store helpers are imported once, not both statically and dynamically — no more [INEFFECTIVE_DYNAMIC_IMPORT] in the build.",
+      "Pyodide ships 314.0.8, as declared; nothing in the tree references an older build.",
+    ],
+  },
   {
     version: "0.1.5.1 beta",
     date: "2026-12-01",

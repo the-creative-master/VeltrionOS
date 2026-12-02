@@ -3,7 +3,7 @@
  */
 import { h, clear, formatBytes } from "../core/dom.js";
 import { icon } from "../core/icons.js";
-import { getSettings, saveSettings, getAccount, saveAccount, idbAll, idbClear, resetSettings, writeBeacon, WINDOW_SESSION_KEY } from "../core/store.js";
+import { getSettings, saveSettings, getAccount, saveAccount, idbAll, idbPut, idbClear, resetSettings, writeBeacon, WINDOW_SESSION_KEY } from "../core/store.js";
 import { changePassword, regenerateRecoveryKey, verifyPassword, AVATAR_GLYPHS } from "../core/accounts.js";
 import { THEMES, WALLPAPERS, previewWallpaper } from "../theme/themes.js";
 import * as fs from "../core/fs.js";
@@ -677,7 +677,6 @@ export function mount({ body, desktop, args }) {
         if (payload.account) await saveAccount(payload.account);
         if (payload.settings) saveSettings(payload.settings);
         for (const app of payload.apps || []) {
-          const { idbPut } = await import("../core/store.js");
           await idbPut("apps", app);
         }
         await desktop.refreshInstalled();
@@ -772,7 +771,7 @@ export function mount({ body, desktop, args }) {
       "div",
       {},
       h("h2", {}, "System"),
-      h("p", { class: "section-sub" }, "Veltrion OS Beta 0.1.5.1 · neon kernel · running in your browser."),
+      h("p", { class: "section-sub" }, "Veltrion OS Beta 0.1.5.2 · neon kernel · running in your browser."),
       h(
         "div",
         { class: "card" },
@@ -783,7 +782,7 @@ export function mount({ body, desktop, args }) {
           h("dt", {}, "Version"),
           h("dd", {}, VERSION.full),
           h("dt", {}, "Kernel"),
-          h("dd", {}, "veltrion-neon 0.1.5.1-beta"),
+          h("dd", {}, "veltrion-neon 0.1.5.2-beta"),
           h("dt", {}, "Engine"),
           h("dd", {}, ua.includes("Firefox") ? "Gecko" : ua.includes("Safari") && !ua.includes("Chrome") ? "WebKit" : "Blink"),
           h("dt", {}, "Logical cores"),

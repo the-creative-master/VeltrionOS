@@ -7,7 +7,7 @@
  */
 import { h, sleep } from "../core/dom.js";
 import { icon } from "../core/icons.js";
-import { getSettings, saveSettings, on, idbAll, idbDelete, emit, WINDOW_SESSION_KEY } from "../core/store.js";
+import { getSettings, saveSettings, getAccount, on, idbAll, idbDelete, emit, WINDOW_SESSION_KEY } from "../core/store.js";
 import { applyTheme, mountWallpaper } from "../theme/themes.js";
 import { createWindowManager } from "../core/wm.js";
 import { createTaskbar } from "./taskbar.js";
@@ -576,7 +576,6 @@ export class Desktop {
         this.lockScreen = null;
         sound.unlock?.();
         if (result?.reclaimed) {
-          const { getAccount } = await import("../core/store.js");
           this.account = getAccount();
           this.taskbar?.renderButtons();
         }

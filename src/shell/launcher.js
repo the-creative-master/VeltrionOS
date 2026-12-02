@@ -7,6 +7,7 @@ import { icon } from "../core/icons.js";
 import { APPS } from "../apps/registry.js";
 import { idbAll } from "../core/store.js";
 import { appIconEl } from "./taskbar.js";
+import { showMenu } from "./menu.js";
 
 export function createLauncher(desktop) {
   const input = h("input", {
@@ -67,8 +68,7 @@ export function createLauncher(desktop) {
             if (item.kind !== "app") return;
             event.preventDefault();
             event.stopPropagation();
-            import("./menu.js").then(({ showMenu }) => {
-              showMenu(event.clientX, event.clientY, [
+            showMenu(event.clientX, event.clientY, [
                 { label: "Open", icon: "external", onClick: () => activate(item) },
                 {
                   label: "Add to desktop",
@@ -83,7 +83,6 @@ export function createLauncher(desktop) {
                   },
                 },
               ]);
-            });
           },
         },
         appIconEl(item.app, "lg"),
