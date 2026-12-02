@@ -1,6 +1,6 @@
 # Veltrion OS
 
-**Beta 0.1.5** — a desktop that lives in a browser tab: neon window manager, virtual filesystem,
+**Beta 0.1.5.1** — a desktop that lives in a browser tab: neon window manager, virtual filesystem,
 code runtimes for eight languages, a GitHub marketplace and a real proxy browser
 (**Veltriax**) that reaches the internet through a wisp relay.
 
