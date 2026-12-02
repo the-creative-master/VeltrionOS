@@ -52,8 +52,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 2048,
     rollupOptions: { input: entry },
   },
-  optimizeDeps: {
-    esbuildOptions: { target: "esnext" },
-  },
+  /* No `optimizeDeps.esbuildOptions`: Vite 8 pre-bundles with Rolldown and the
+     esbuild options are deprecated (they only produced a warning every run). */
   worker: { format: "es" },
 });
