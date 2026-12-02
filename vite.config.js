@@ -14,7 +14,8 @@ function entryRename() {
     name: "veltrion-entry",
     configureServer(server) {
       server.middlewares.use((request, _response, next) => {
-        if (request.url === "/" || request.url === "/index.html") request.url = "/shell.html";
+        const [path, query] = String(request.url || "/").split("?");
+        if (path === "/" || path === "/index.html") request.url = `/shell.html${query ? `?${query}` : ""}`;
         next();
       });
     },

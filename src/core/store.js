@@ -32,6 +32,10 @@ export const DEFAULT_SETTINGS = {
   /* The widget rail on the home screen. */
   showWidgets: true,
   wispUrl: "wss://mages.io/wisp/",
+  /* Veltriax exit location: "" leaves the browser APIs alone, an id from
+     browser-location.js makes geolocation/timezone answer for that place. */
+  exitLocation: "",
+  matchLocationApis: true,
   wispFallbacks: [
     "wss://mages.io/wisp/",
     "wss://lichology.com/wisp/",

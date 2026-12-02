@@ -1,8 +1,8 @@
 export const VERSION = {
   name: "Veltrion OS",
-  short: "0.1 beta",
-  full: "Beta 0.1 (build 010)",
-  kernel: "veltrion-neon 0.1.0-beta",
+  short: "0.1.5 beta",
+  full: "Beta 0.1.5 (build 015)",
+  kernel: "veltrion-neon 0.1.5-beta",
   released: "2026-11-30",
 };
 
@@ -52,6 +52,14 @@ export const FEATURES = [
 ];
 
 export const CHANGELOG = [
+  {
+    version: "0.1.5 beta",
+    date: "2026-11-30",
+    notes: [
+      "Exit locations in Veltriax: pick a city and the browser's geolocation, timezone and Intl answers follow it, while the wisp relay decides the address the network sees.",
+      "The location chip sits in the toolbar next to the relay and site chips; the panel lists every preset with its UTC offset.",
+    ],
+  },
   {
     version: "0.1 beta",
     date: "2026-11-30",

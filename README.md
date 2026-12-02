@@ -1,6 +1,6 @@
 # Veltrion OS
 
-**Beta 0.1** — a desktop that lives in a browser tab: neon window manager, virtual filesystem,
+**Beta 0.1.5** — a desktop that lives in a browser tab: neon window manager, virtual filesystem,
 code runtimes for eight languages, a GitHub marketplace and a real proxy browser
 (**Veltriax**) that reaches the internet through a wisp relay.
 
@@ -199,6 +199,18 @@ survives a reload, a lock and a crash; Settings → System → Session turns it 
 or forgets the saved layout.
 
 ![Session restored after a reload](docs/session.png)
+
+**Exit locations.** A proxied request leaves from the **wisp relay's** address, so
+the relay is what a site sees on the network. Veltriax also answers the browser's
+own questions — the toolbar's location chip opens a list of ten cities, and
+picking one rewrites `navigator.geolocation`, `Date.prototype.getTimezoneOffset`
+and `Intl.DateTimeFormat().resolvedOptions().timeZone` inside every proxied
+frame, which is same-origin and therefore reachable. The network address and the
+scripted answers then agree instead of contradicting each other. It is a
+per-session setting in `veltrion.settings`, listed with each city's UTC offset,
+and can be switched off with one checkbox.
+
+![Exit locations](docs/location.png)
 
 **Proxy transports.** Scramjet only rewrites URLs — the TLS client that actually
 opens the connection is a bare-mux transport, and it decides whether a site
