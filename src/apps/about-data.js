@@ -1,8 +1,8 @@
 export const VERSION = {
   name: "Veltrion OS",
-  short: "0.1.5 beta",
-  full: "Beta 0.1.5 (build 015)",
-  kernel: "veltrion-neon 0.1.5-beta",
+  short: "0.1.5.1 beta",
+  full: "Beta 0.1.5.1 (build 0151)",
+  kernel: "veltrion-neon 0.1.5.1-beta",
   released: "2026-11-30",
 };
 
@@ -52,6 +52,11 @@ export const FEATURES = [
 ];
 
 export const CHANGELOG = [
+  {
+    version: "0.1.5.1 beta",
+    date: "2026-12-01",
+    notes: ["Patch on 0.1.5: version strings line up across the terminal, Settings, the boot card and the About panel."],
+  },
   {
     version: "0.1.5 beta",
     date: "2026-11-30",
