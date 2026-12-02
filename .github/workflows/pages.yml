@@ -8,9 +8,11 @@ name: Deploy to GitHub Pages
 # The entry HTML is `shell.html` (dev) — the build renames it to `index.html`, so
 # the deployed page and the Vite entry never collide.
 
+# Publishing is a decision, not a side effect: merges to main ship nothing until
+# someone runs this workflow by hand (Actions → Deploy to GitHub Pages → Run
+# workflow). Test the build first — `npm run dev`, or `npm run build && npm start`
+# — then publish what you actually tested.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       ref:
