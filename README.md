@@ -53,7 +53,16 @@ second branch and no Pages API call, so it works on repositories whose Pages
 settings cannot be changed through the API.
 
 ```
-push to main → npm ci → BASE_PATH=/VeltrionOS/ npm run build → commit dist/ into main → Pages rebuilds
+Run workflow → npm ci → BASE_PATH=/VeltrionOS/ npm run build → commit dist/ into main → Pages rebuilds
+```
+
+Merging to `main` publishes **nothing** — the deploy is a manual `workflow_dispatch`
+(Actions → Deploy to GitHub Pages → Run workflow, optionally with a `ref`), so you
+can run and test the build first:
+
+```bash
+npm run dev                        # http://localhost:5173
+npm run build && npm start         # http://localhost:8080, the real production build
 ```
 
 The site lands at `https://<user>.github.io/<repo>/` because the build learns its
