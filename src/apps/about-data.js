@@ -1,8 +1,8 @@
 export const VERSION = {
   name: "Veltrion OS",
-  short: "0.1.5.2 beta",
-  full: "Beta 0.1.5.2 (build 0152)",
-  kernel: "veltrion-neon 0.1.5.2-beta",
+  short: "0.2 beta",
+  full: "Beta 0.2 (build 0200)",
+  kernel: "veltrion-neon 0.2.0-beta",
   released: "2026-11-30",
 };
 
@@ -10,6 +10,7 @@ export const SHORTCUTS = [
   ["Super / Ctrl+K", "Open the launcher"],
   ["Ctrl+Alt+L", "Lock the desktop"],
   ["Alt+Tab", "Cycle windows"],
+  ["Alt+P", "Keep the focused window on top"],
   ["Ctrl+W", "Close the focused window"],
   ["Ctrl+S", "Save in the editor"],
   ["Ctrl+Enter", "Run code in the studio"],
@@ -52,6 +53,15 @@ export const FEATURES = [
 ];
 
 export const CHANGELOG = [
+  {
+    version: "0.2 beta",
+    date: "2026-12-01",
+    notes: [
+      "Drag files or whole folders from your computer onto the desktop and they land in ~/Uploads, folder structure intact, with an Open action on the toast.",
+      "Keep on top: the pin button in every titlebar, or Alt+P, floats a window above the rest until it is unpinned.",
+      "Desktop shortcuts can be dragged into any order, and the order is remembered.",
+    ],
+  },
   {
     version: "0.1.5.2 beta",
     date: "2026-12-01",

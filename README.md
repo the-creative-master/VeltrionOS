@@ -1,6 +1,6 @@
 # Veltrion OS
 
-**Beta 0.1.5.2** — a desktop that lives in a browser tab: neon window manager, virtual filesystem,
+**Beta 0.2** — a desktop that lives in a browser tab: neon window manager, virtual filesystem,
 code runtimes for eight languages, a GitHub marketplace and a real proxy browser
 (**Veltriax**) that reaches the internet through a wisp relay.
 
@@ -187,6 +187,20 @@ toggle that hides it. On phones the rail folds away and the shortcuts become a
 four-column grid.
 
 ![The home screen](docs/home.png)
+
+**Files in, from anywhere.** Drag files — or whole folders — from your computer
+onto the desktop. A dashed veil says where they are going, the drop handler walks
+the `FileSystemEntry` tree, recreates the folder structure under `~/Uploads`, and
+renames collisions instead of overwriting. The toast carries an **Open** action
+that lands in Files at that folder.
+
+**Keep on top.** Every titlebar has a pin. Pinned windows float above the rest —
+focusing something else does not bury them — and `Alt+P` toggles the focused
+window. Unpin and it rejoins the ordinary z-order.
+
+**Shortcut order.** Desktop shortcuts can be dragged into any order; the order is
+written to `veltrion.desktop.v1` with the shortcuts themselves, so it survives a
+reload.
 
 **Desks.** Virtual workspaces live in the window manager: each window belongs to
 one, and switching desks parks the others instead of closing them. The shelf has

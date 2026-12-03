@@ -298,3 +298,26 @@
 .window.is-offdesk {
   display: none;
 }
+
+/* ------------------------------------------------------- pinned windows --- */
+.win-btn.pin {
+  opacity: 0;
+  transition: opacity 0.14s, color 0.14s;
+}
+
+.window:hover .win-btn.pin,
+.win-btn.pin.is-on,
+.window.is-pinned .win-btn.pin {
+  opacity: 1;
+}
+
+.win-btn.pin.is-on {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.window.is-pinned {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent),
+    0 60px 120px -40px #000;
+}

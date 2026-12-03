@@ -1,9 +1,9 @@
 {
   "name": "veltrion-os",
   "private": true,
-  "version": "0.1.5.2-beta",
+  "version": "0.2.0-beta",
   "type": "module",
-  "description": "Veltrion OS Beta 0.1.5.2 — a neon web operating system that runs entirely in your browser.",
+  "description": "Veltrion OS Beta 0.2 — a neon web operating system that runs entirely in your browser.",
   "scripts": {
     "vendor": "node scripts/vendor.mjs",
     "postinstall": "node scripts/vendor.mjs",

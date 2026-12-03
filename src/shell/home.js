@@ -73,9 +73,21 @@ export function createHome(desktop) {
     }
   }
 
+  let dragIndex = null;
+
+  function reorder(from, to) {
+    if (from === null || to === null || from === to || to < 0 || to >= store.items.length) return;
+    const items = [...store.items];
+    const [moved] = items.splice(from, 1);
+    items.splice(to, 0, moved);
+    store = { ...store, items };
+    writeShortcuts(store);
+    renderShortcuts();
+  }
+
   function renderShortcuts() {
     iconGrid.replaceChildren(
-      ...store.items.map((item) => {
+      ...store.items.map((item, index) => {
         const app = item.kind === "app" ? getAppDef(item.id) : null;
         const label = item.kind === "app" ? app?.name || item.id : item.path?.split("/").filter(Boolean).pop() || item.path;
         const tile = h(
@@ -84,8 +96,29 @@ export function createHome(desktop) {
             class: "home-icon",
             type: "button",
             role: "listitem",
-            title: label,
+            title: `${label} — drag to move`,
+            draggable: "true",
             onclick: () => openShortcut(item),
+            ondragstart: (event) => {
+              dragIndex = index;
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("text/plain", label);
+            },
+            ondragover: (event) => {
+              if (dragIndex === null || dragIndex === index) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
+            },
+            ondrop: (event) => {
+              if (dragIndex === null) return;
+              event.preventDefault();
+              event.stopPropagation();
+              reorder(dragIndex, index);
+              dragIndex = null;
+            },
+            ondragend: () => {
+              dragIndex = null;
+            },
             oncontextmenu: (event) => {
               event.preventDefault();
               event.stopPropagation();

@@ -125,6 +125,34 @@ export function createWindowManager(layer, taskbarLayer) {
     broadcast();
   }
 
+  /** Pinned windows float above every unpinned one, whatever the focus order. */
+  function raisePinned() {
+    for (const win of windows.values()) {
+      if (win.pinned && !win.minimized) win.el.style.zIndex = ++zCounter;
+    }
+  }
+
+  function setPinned(id, pinned) {
+    const win = windows.get(id);
+    if (!win) return null;
+    win.pinned = Boolean(pinned);
+    win.el.classList.toggle("is-pinned", win.pinned);
+    win.el.querySelector("[data-act='pin']")?.classList.toggle("is-on", win.pinned);
+    if (win.pinned) {
+      win.el.style.zIndex = ++zCounter;
+    } else {
+      raisePinned();
+    }
+    broadcast();
+    return win.pinned;
+  }
+
+  function togglePin(id = activeId) {
+    const win = windows.get(id);
+    if (!win) return null;
+    return setPinned(win.id, !win.pinned);
+  }
+
   function focus(id) {
     const win = windows.get(id);
     if (!win) return;
@@ -137,6 +165,7 @@ export function createWindowManager(layer, taskbarLayer) {
     activeId = id;
     win.el.style.zIndex = ++zCounter;
     for (const other of windows.values()) other.el.classList.toggle("is-active", other.id === id);
+    raisePinned();
     broadcast();
   }
 
@@ -295,13 +324,18 @@ export function createWindowManager(layer, taskbarLayer) {
       { class: "win-btn", "data-act": "max", title: "Maximise", "aria-label": "Maximise" },
       icon(resizable ? "maximize" : "maximize"),
     );
+    const btnPin = h(
+      "button",
+      { class: "win-btn pin", "data-act": "pin", title: "Keep on top", "aria-label": "Keep on top" },
+      icon("pin"),
+    );
     const btnClose = h("button", { class: "win-btn close", "data-act": "close", title: "Close", "aria-label": "Close" }, icon("close"));
 
     const header = h(
       "header",
       { class: "titlebar" },
       h("div", { class: "win-title" }, iconEl, titleEl),
-      h("div", { class: "win-actions" }, btnMin, resizable && !compact ? btnMax : null, btnClose),
+      h("div", { class: "win-actions" }, btnPin, btnMin, resizable && !compact ? btnMax : null, btnClose),
     );
 
     const body = h("div", { class: "window-body" });
@@ -370,6 +404,10 @@ export function createWindowManager(layer, taskbarLayer) {
     btnMax.addEventListener("click", (event) => {
       event.stopPropagation();
       maximize(instanceId);
+    });
+    btnPin.addEventListener("click", (event) => {
+      event.stopPropagation();
+      setPinned(instanceId, !win.pinned);
     });
 
     /* --- dragging ---------------------------------------------------- */
@@ -612,6 +650,8 @@ export function createWindowManager(layer, taskbarLayer) {
     maximize,
     minimizeAll,
     snap,
+    setPinned,
+    togglePin,
     activeWindow,
     list: () => [...windows.values()],
     snapshot,

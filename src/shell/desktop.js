@@ -18,6 +18,7 @@ import { createLockScreen } from "./lock.js";
 import { createDatePanel } from "./datepanel.js";
 import { createShortcuts } from "./shortcuts.js";
 import { createHome } from "./home.js";
+import { importDrop, hasFiles, uploadsDir } from "../core/host-drop.js";
 import { showMenu } from "./menu.js";
 import { getAppDef, APPS } from "../apps/registry.js";
 import { setSoundEnabled, setVolume, sound } from "../core/sound.js";
@@ -42,6 +43,56 @@ export class Desktop {
     this.settings = getSettings();
   }
 
+  /** Files dragged in from the host land in ~/Uploads. */
+  watchDrops() {
+    let depth = 0;
+    const show = () => {
+      this.dropVeil.hidden = false;
+    };
+    const hide = () => {
+      depth = 0;
+      this.dropVeil.hidden = true;
+    };
+
+    this.root.addEventListener("dragenter", (event) => {
+      if (!hasFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      depth += 1;
+      show();
+    });
+    this.root.addEventListener("dragover", (event) => {
+      if (!hasFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+    });
+    this.root.addEventListener("dragleave", (event) => {
+      if (!hasFiles(event.dataTransfer)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) hide();
+    });
+    this.root.addEventListener("drop", async (event) => {
+      if (!hasFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      hide();
+      try {
+        const result = await importDrop(event.dataTransfer);
+        if (!result.files) {
+          this.toasts.warn("Nothing came through", "That drop had no files in it.");
+          return;
+        }
+        const label = result.files === 1 ? result.names[0] : `${result.files} files`;
+        this.toasts.success(
+          result.files === 1 ? "Added to Uploads" : "Added to Uploads",
+          `${label} · in ${result.dir}`,
+          { actions: [{ label: "Open", onClick: () => this.openApp("files", { path: result.dir }) }] },
+        );
+        this.home?.refresh?.();
+      } catch (error) {
+        this.toasts.error("Could not import that", error.message);
+      }
+    });
+  }
+
   async mount() {
     this.root = h("div", { class: "desktop" });
     this.wallpaperHost = h("div", { class: "wallpaper" });
@@ -57,8 +108,16 @@ export class Desktop {
         transition: "opacity .2s linear",
       },
     });
-    this.root.append(this.wallpaperHost, this.windowsLayer, this.veil);
+    this.dropVeil = h(
+      "div",
+      { class: "drop-veil", hidden: true },
+      icon("upload"),
+      h("b", {}, "Drop to add them"),
+      h("span", {}, `Files land in ${uploadsDir()}`),
+    );
+    this.root.append(this.wallpaperHost, this.windowsLayer, this.veil, this.dropVeil);
     this.host.append(this.root);
+    this.watchDrops();
 
     applyTheme(this.settings);
     this.wallpaper = mountWallpaper(this.wallpaperHost, this.settings);
@@ -447,6 +506,20 @@ export class Desktop {
       if (meta && event.key.toLowerCase() === "k" && !typing) {
         event.preventDefault();
         this.toggleLauncher();
+        return;
+      }
+      if (event.altKey && !meta && event.key.toLowerCase() === "p" && !typing) {
+        event.preventDefault();
+        const active = this.wm.activeWindow();
+        if (!active) {
+          this.toasts.info("Nothing to pin", "Focus a window first — pinning keeps it above the others.");
+          return;
+        }
+        const pinned = this.wm.togglePin(active.id);
+        this.toasts.info(
+          pinned ? `Pinned ${active.title}` : `Unpinned ${active.title}`,
+          pinned ? "It stays above every other window until you unpin it." : "It moves with the focus again.",
+        );
         return;
       }
       if (event.altKey && event.key === "F4") {
