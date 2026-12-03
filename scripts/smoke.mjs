@@ -259,6 +259,23 @@ await checkAsync("home folder was seeded", async () => {
   }
 });
 
+/* host drops */
+await checkAsync("files dropped from the host land in ~/Uploads", async () => {
+  const { importDrop, uploadsDir } = await import("../src/core/host-drop.js");
+  const fs = await import("../src/core/fs.js");
+  if (uploadsDir() !== "/home/nova/Uploads") throw new Error(`uploads dir is ${uploadsDir()}`);
+
+  const first = await importDrop({ files: [new File(["hello"], "note.txt", { type: "text/plain" })] });
+  if (first.files !== 1) throw new Error(`imported ${first.files}`);
+  const saved = await fs.readText("/home/nova/Uploads/note.txt");
+  if (!String(saved).includes("hello")) throw new Error("content missing");
+
+  /* the same name again must not clobber the first file */
+  await importDrop({ files: [new File(["second"], "note.txt")] });
+  if (!(await fs.stat("/home/nova/Uploads/note (2).txt"))) throw new Error("collision not renamed");
+  if (!String(await fs.readText("/home/nova/Uploads/note.txt")).includes("hello")) throw new Error("first file was overwritten");
+});
+
 /* exit locations */
 await checkAsync("exit locations rewrite a proxied page's own place", async () => {
   const { LOCATIONS, locationById, zoneLabel, installLocationHooks } = await import("../src/apps/browser-location.js");
