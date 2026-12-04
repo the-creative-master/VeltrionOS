@@ -1,9 +1,9 @@
 {
   "name": "veltrion-os",
   "private": true,
-  "version": "0.2.0-beta",
+  "version": "0.2.5-beta",
   "type": "module",
-  "description": "Veltrion OS Beta 0.2 — a neon web operating system that runs entirely in your browser.",
+  "description": "Veltrion OS Beta 0.2.5 — a neon web operating system that runs entirely in your browser.",
   "scripts": {
     "vendor": "node scripts/vendor.mjs",
     "postinstall": "node scripts/vendor.mjs",
@@ -28,6 +28,7 @@
     "@mercuryworkshop/libcurl-transport": "^2.0.6",
     "fake-indexeddb": "^6.2.8",
     "jsdom": "^31.0.1",
+    "puppeteer-core": "^26.0.0",
     "vite": "^8.4.0"
   },
   "engines": {

@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { h, sleep } from "../core/dom.js";
 
 const LOG_LINES = [
-  ["veltrion kernel", "beta 0.2 · cold boot"],
+  ["veltrion kernel", "beta 0.2.5 · cold boot"],
   ["secure boot", "signature verified"],
   ["neon compositor", "online"],
   ["quantum vfs", "mounted /"],
@@ -310,7 +310,7 @@ function buildOverlay(root) {
       { class: "boot-wordmark" },
       h("div", { class: "boot-title", "aria-label": "VELTRION OS" }, ...letters),
       h("div", { class: "boot-sweep" }),
-      h("div", { class: "boot-sub" }, "Beta 0.2 · Neon kernel"),
+      h("div", { class: "boot-sub" }, "Beta 0.2.5 · Neon kernel"),
       h("div", { class: "boot-tag" }, "Bootstrapping your desktop"),
     ),
     log,

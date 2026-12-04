@@ -5,7 +5,7 @@
  * scaled canvas, with undo/redo, zoom-free pointer scaling for high-DPI
  * screens, and PNG export straight into /Pictures on the virtual filesystem.
  */
-import { h, svg, formatBytes } from "../core/dom.js";
+import { h, formatBytes } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import * as fs from "../core/fs.js";
 
@@ -33,18 +33,6 @@ const PALETTE = [
   "#ec4899",
   "#fb7185",
 ];
-
-const TOOL_ICONS = {
-  brush:
-    '<path d="M4 20c2.5 0 4-1.2 4-3.5S6.8 13 5.5 13C3.8 13 3 14.6 3 17v3h1Z"/><path d="M9.5 16.5 19 7a2.1 2.1 0 0 0-3-3l-9.5 9.5"/>',
-  eraser:
-    '<path d="M4 16.5 12 8.5l6.5 6.5-4 4H8Z"/><path d="M9 12 15.5 5.5a1.8 1.8 0 0 1 2.5 0l2 2a1.8 1.8 0 0 1 0 2.5L13.5 16.5"/>',
-  line: '<path d="M4 20 20 4"/><circle cx="4" cy="20" r="1.6"/><circle cx="20" cy="4" r="1.6"/>',
-  rect: '<rect x="4" y="5" width="16" height="14" rx="2"/>',
-  ellipse: '<ellipse cx="12" cy="12" rx="8" ry="6.5"/>',
-  fill: '<path d="M5 13 12 6l6 6-6 6Z"/><path d="M19 15c1.4 1.8 2 2.8 2 3.6a2 2 0 1 1-4 0c0-.8.6-1.8 2-3.6Z"/>',
-  picker: '<path d="m5 19 1-4 8-8 3 3-8 8-4 1Z"/><path d="m15.5 4.5 4 4"/>',
-};
 
 export async function mount({ body, desktop, args, win }) {
   const canvas = h("canvas", { class: "paint-canvas", width: 1280, height: 760 });
@@ -258,7 +246,7 @@ export async function mount({ body, desktop, args, win }) {
               renderTools();
             },
           },
-          svg("0 0 24 24", TOOL_ICONS[item.glyph], { class: "glyph", stroke: "currentColor", "stroke-width": "1.7", "stroke-linecap": "round", "stroke-linejoin": "round" }),
+          icon(item.glyph, { class: "glyph" }),
         ),
       ),
     );
