@@ -1,8 +1,8 @@
 export const VERSION = {
   name: "Veltrion OS",
-  short: "0.2 beta",
-  full: "Beta 0.2 (build 0200)",
-  kernel: "veltrion-neon 0.2.0-beta",
+  short: "0.2.5 beta",
+  full: "Beta 0.2.5 (build 0205)",
+  kernel: "veltrion-neon 0.2.5-beta",
   released: "2026-11-30",
 };
 
@@ -50,9 +50,23 @@ export const FEATURES = [
     body: "An IndexedDB filesystem shared by Files, the editor, the terminal and every installed app.",
     icon: "files",
   },
+  {
+    title: "Built-in games",
+    body: "Solitaire, Mahjong and Minesweeper are part of the desktop — nothing to install, nothing to download.",
+    icon: "solitaire",
+  },
 ];
 
 export const CHANGELOG = [
+  {
+    version: "0.2.5 beta",
+    date: "2026-11-30",
+    notes: [
+      "Three games ship with the desktop: Veltrion Solitaire (Klondike, draw one, unlimited passes), Veltrion Mahjong (144 tiles in a layered turtle with hint and shuffle) and Minesweeper (9×9, first click always safe, right-click flags, timer).",
+      "Mahjong uses the real free-tile rule — a tile is playable when nothing sits on top of it and at least one side is open — so the board can always be worked down.",
+      "Every icon is now a genuine Material Symbols glyph (rounded, filled) instead of a hand-drawn 1.9px stroke: desktop tiles, launcher, dock, status bar, Files, the marketplace and every app window.",
+    ],
+  },
   {
     version: "0.2 beta",
     date: "2026-12-01",

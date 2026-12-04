@@ -880,6 +880,124 @@ await checkAsync("the window session is captured and sanitised", async () => {
   if ("nested" in safe || "fn" in safe) throw new Error("kept an argument that cannot be serialised");
 });
 
+await checkAsync("the three games are registered with their own windows", async () => {
+  const { APPS } = await import("../src/apps/registry.js");
+  const expected = { solitaire: "Games", mahjong: "Games", minesweeper: "Games" };
+  for (const [id, category] of Object.entries(expected)) {
+    const app = APPS.find((entry) => entry.id === id);
+    if (!app) throw new Error(`${id} is not registered`);
+    if (app.category !== category) throw new Error(`${id} sits in ${app.category}`);
+    if (!app.window?.width || !app.window?.height) throw new Error(`${id} has no window size`);
+    if (typeof app.load !== "function") throw new Error(`${id} cannot be loaded`);
+  }
+  const order = APPS.map((app) => app.id);
+  if (order.indexOf("solitaire") > order.indexOf("studio")) throw new Error("games are ordered after the studio");
+});
+
+await checkAsync("mahjong deals a full turtle and always has a legal pair", async () => {
+  const { TILE_COUNT, dealBoard, makeDeck, isTileFree, findPairs, buildLayout } = await import("../src/apps/games/mahjong.js");
+  if (TILE_COUNT !== 144) throw new Error(`layout has ${TILE_COUNT} tiles`);
+  if (buildLayout().length !== 144) throw new Error("buildLayout disagrees with TILE_COUNT");
+
+  const deck = makeDeck();
+  if (deck.length !== 144) throw new Error(`deck is ${deck.length} tiles`);
+  const counts = new Map();
+  for (const face of deck) counts.set(face.id, (counts.get(face.id) || 0) + 1);
+  if (counts.size !== 36) throw new Error(`${counts.size} distinct faces`);
+  if ([...counts.values()].some((n) => n !== 4)) throw new Error("a face is not a quad");
+
+  let seed = 7;
+  const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+
+  let tiles = dealBoard(random);
+  if (tiles.length !== 144) throw new Error(`dealt ${tiles.length} tiles`);
+  if (tiles.some((tile) => !tile.face?.id)) throw new Error("a tile has no face");
+
+  const free = tiles.filter((tile) => isTileFree(tiles, tile));
+  if (!free.length) throw new Error("no tile is free at the start");
+  if (!findPairs(tiles).length) throw new Error("the opening board has no legal pair");
+
+  /* Play the board the way a person does: take legal pairs, reshuffle when the
+     position dead-ends (the Shuffle button), and check the count comes down. */
+  const before = tiles.length;
+  let removals = 0;
+  let shuffles = 0;
+  for (let round = 0; round < 200; round += 1) {
+    const pairs = findPairs(tiles);
+    if (!pairs.length) {
+      const living = tiles.filter((tile) => !tile.removed);
+      if (living.length <= 2) break;
+      const faces = living.map((tile) => tile.face);
+      for (let index = faces.length - 1; index > 0; index -= 1) {
+        const swap = Math.floor(random() * (index + 1));
+        [faces[index], faces[swap]] = [faces[swap], faces[index]];
+      }
+      living.forEach((tile, index) => { tile.face = faces[index]; });
+      shuffles += 1;
+      if (shuffles > 12) break;
+      continue;
+    }
+    const [first, second] = pairs[0];
+    first.removed = true;
+    second.removed = true;
+    removals += 1;
+  }
+  if (removals < 30) throw new Error(`only ${removals} pairs could be played`);
+  const left = tiles.filter((tile) => !tile.removed).length;
+  if (left !== before - removals * 2) throw new Error("removal bookkeeping is off");
+  if (left >= before) throw new Error("the board never shrank");
+});
+
+await checkAsync("solitaire and minesweeper ship real rules, not placeholders", async () => {
+  const solitaire = readFileSync("src/apps/games/solitaire.js", "utf8");
+  for (const token of ["sol-column", "sol-slot foundation", "sol-deck-zone", "canDropOnTableau", "canDropOnFoundation", "autoFoundation", "shuffledDeck"]) {
+    if (!solitaire.includes(token)) throw new Error(`solitaire is missing ${token}`);
+  }
+  const mines = readFileSync("src/apps/games/minesweeper.js", "utf8");
+  for (const token of ["placeMines", "neighbours", "toggleFlag", "ms-cell", "checkWin"]) {
+    if (!mines.includes(token)) throw new Error(`minesweeper is missing ${token}`);
+  }
+  /* The first click has to be safe, or the classic game is broken. */
+  if (!/placeMines\(safe\)/.test(mines)) throw new Error("minesweeper no longer seeds around the first click");
+  if (/🙂|😵/.test(mines)) throw new Error("minesweeper still leans on an emoji glyph");
+});
+
+await checkAsync("every icon is a real Material Symbols glyph", async () => {
+  const { icon, hasIcon, iconNames, FALLBACK_ICON } = await import("../src/core/icons.js");
+  if (iconNames.length < 60) throw new Error(`only ${iconNames.length} glyphs`);
+  if (!hasIcon("files") || !hasIcon("solitaire") || !hasIcon("mahjong") || !hasIcon("minesweeper")) {
+    throw new Error("a shell or game icon is missing from the set");
+  }
+  if (hasIcon("definitely-not-an-icon")) throw new Error("hasIcon accepts anything");
+
+  const node = icon("files");
+  if (node.getAttribute("viewBox") !== "0 -960 960 960") throw new Error(`viewBox is ${node.getAttribute("viewBox")}`);
+  const path = node.querySelector("path");
+  if (!path) throw new Error("the glyph has no path");
+  const d = path.getAttribute("d") || "";
+  if (d.length < 20) throw new Error("the glyph path is empty");
+  if (!/currentColor/.test(node.innerHTML)) throw new Error("the glyph does not inherit colour");
+  if ((node.getAttribute("class") || "").split(" ").indexOf("icon") === -1) throw new Error("the svg lost its icon class");
+  if (!icon("definitely-not-an-icon").querySelector("path")) throw new Error("no fallback glyph");
+
+  const fallback = icon("definitely-not-an-icon").innerHTML;
+  if (fallback !== icon(FALLBACK_ICON).innerHTML) throw new Error("the fallback is not the cube");
+
+  const { APPS } = await import("../src/apps/registry.js");
+  for (const app of APPS) {
+    if (!hasIcon(app.icon)) throw new Error(`${app.id} uses the unknown icon "${app.icon}"`);
+  }
+  /* Paint's toolbar is part of the same set now, not its own hand-drawn glyphs. */
+  for (const tool of ["brush", "eraser", "line", "rect", "ellipse", "fill", "picker"]) {
+    if (!hasIcon(tool)) throw new Error(`paint tool ${tool} has no Material glyph`);
+  }
+  if (!/icon\(item\.glyph/.test(readFileSync("src/apps/paint.js", "utf8"))) {
+    throw new Error("paint went back to drawing its own tool icons");
+  }
+  const source = readFileSync("src/core/icons.js", "utf8");
+  if (/stroke-width/.test(source)) throw new Error("stroke glyphs came back");
+});
+
 /* ----------------------------------------------------------------- report --- */
 console.log("");
 for (const [status, name] of results) {

@@ -771,7 +771,7 @@ export function mount({ body, desktop, args }) {
       "div",
       {},
       h("h2", {}, "System"),
-      h("p", { class: "section-sub" }, "Veltrion OS Beta 0.2 · neon kernel · running in your browser."),
+      h("p", { class: "section-sub" }, "Veltrion OS Beta 0.2.5 · neon kernel · running in your browser."),
       h(
         "div",
         { class: "card" },
@@ -782,7 +782,7 @@ export function mount({ body, desktop, args }) {
           h("dt", {}, "Version"),
           h("dd", {}, VERSION.full),
           h("dt", {}, "Kernel"),
-          h("dd", {}, "veltrion-neon 0.2.0-beta"),
+          h("dd", {}, "veltrion-neon 0.2.5-beta"),
           h("dt", {}, "Engine"),
           h("dd", {}, ua.includes("Firefox") ? "Gecko" : ua.includes("Safari") && !ua.includes("Chrome") ? "WebKit" : "Blink"),
           h("dt", {}, "Logical cores"),

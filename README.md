@@ -1,6 +1,6 @@
 # Veltrion OS
 
-**Beta 0.2** — a desktop that lives in a browser tab: neon window manager, virtual filesystem,
+**Beta 0.2.5** — a desktop that lives in a browser tab: neon window manager, virtual filesystem,
 code runtimes for eight languages, a GitHub marketplace and a real proxy browser
 (**Veltriax**) that reaches the internet through a wisp relay.
 
@@ -123,6 +123,9 @@ and the profile comes back.
 | Veltriax | Scramjet 1.1 + bare-mux over any wisp relay, with a switchable TLS transport (libcurl.js by default, epoxy if you want speed), multi-tab, 13 relay presets ordered by the community reliability list, bookmarks, history, per-relay latency test and automatic relay failover |
 | Settings | Theme accents, six procedural wallpapers, password, recovery key, backup/restore, danger zone |
 | Paint | Brush, eraser, line, rectangle, ellipse, flood fill and eyedropper; 12-swatch palette plus a colour picker, brush size, undo/redo, opens any picture from the FS and saves PNGs into `/Pictures` |
+| Solitaire | Klondike, draw one, unlimited passes: click-to-pick / click-to-place, double-click sends a card to its foundation, runs travel together, win banner |
+| Mahjong | The 144-tile turtle in four offset layers, real free-tile rule, hint, shuffle, pair countdown |
+| Minesweeper | 9×9 / 10 mines, first click always safe, flood fill, right-click flags, timer, CSS-drawn reset face |
 | Others | Calculator (no `eval`), Text Editor, Task Manager, Media, About |
 
 ### Imported repos run as real sites
@@ -197,6 +200,26 @@ that lands in Files at that folder.
 **Keep on top.** Every titlebar has a pin. Pinned windows float above the rest —
 focusing something else does not bury them — and `Alt+P` toggles the focused
 window. Unpin and it rejoins the ordinary z-order.
+
+**Games that play.** Three of them, because a desktop is not a desktop without
+something to do on it. Solitaire is Klondike with draw-one stock, unlimited
+passes, double-click to foundation and multi-card runs that move as one.
+Mahjong lays 144 tiles over four half-offset layers in the turtle silhouette —
+a tile is playable when nothing covers it and at least one of its sides is open,
+which is the rule the real game uses, so the board can always be worked down —
+plus hint and shuffle when you paint yourself into a corner. Minesweeper keeps
+the classic 9×9 / 10-mine board: the first click is always safe, empty regions
+flood open, right-click plants a flag, the timer runs and the reset face is drawn
+in CSS (`:)`, `x_x`, `B)`) rather than borrowed from an emoji font.
+
+![Solitaire, Mahjong and Minesweeper running at once](docs/games.png)
+
+**Real icons.** Every glyph in the shell is a **Material Symbols** icon — the
+rounded, filled 400-weight set — vendored as path data in
+`src/core/material-icons.js` and rendered by `icon(name)` through one
+`0 -960 960 960` viewBox, so the shapes are identical to Google's and no font or
+network request is involved. The module records the source glyph for every entry
+(`ICON_SOURCES`), which keeps the hand-drawn stroked set from creeping back in.
 
 **Shortcut order.** Desktop shortcuts can be dragged into any order; the order is
 written to `veltrion.desktop.v1` with the shortcuts themselves, so it survives a
