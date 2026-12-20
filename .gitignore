@@ -9,6 +9,7 @@ public/epoxy/
 public/pyodide/
 public/luau/
 public/fengari/
+public/ai/
 
 *.log
 .DS_Store

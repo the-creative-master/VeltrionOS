@@ -482,7 +482,7 @@ export async function seedHome(username) {
     [`${home}/Projects/starter.html`, STARTER_HTML, "text/html"],
     [
       "/system/kernel.log",
-      `veltrion 0.2.5-beta · neon kernel\nboot ok · vfs mounted · compositor online\nuser: ${username}\n`,
+      `veltrion 1.0.0 · neon kernel\nboot ok · vfs mounted · compositor online\nuser: ${username}\n`,
       "text/plain",
     ],
   ];

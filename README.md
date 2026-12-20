@@ -1,8 +1,10 @@
 # Veltrion OS
 
-**Beta 0.2.5** — a desktop that lives in a browser tab: neon window manager, virtual filesystem,
-code runtimes for eight languages, a GitHub marketplace and a real proxy browser
-(**Veltriax**) that reaches the internet through a wisp relay.
+**Veltrion OS 1.0** — a desktop that lives in a browser tab: neon window manager, virtual
+filesystem, code runtimes for eight languages, a GitHub marketplace, a real proxy
+browser (**Veltriax**) that reaches the internet through a wisp relay, three card
+and puzzle games plus Snake, and **Veltrion AI** — Qwen 3 0.6B answering from this
+tab, on this device.
 
 **Inspired by AnuraOS.** Built from scratch — different shell, different apps,
 different engine wiring.
@@ -21,7 +23,8 @@ npm install      # also vendors the proxy/runtime bundles into public/
 npm run dev      # http://localhost:5173  (hot reload)
 npm run build    # static build in dist/
 npm start        # http://localhost:8080  (serve the build the way production does)
-npm run smoke    # headless jsdom smoke test (setup → desktop → apps → runtimes)
+npm run smoke    # headless jsdom smoke test (setup → desktop → apps → runtimes → AI)
+npm run icons    # regenerate src/core/material-icons.js from Material Symbols
 ```
 
 ## Deploy
@@ -33,7 +36,8 @@ Veltrion is a single-page app plus a service worker, so it needs **HTTPS** (or
 owns `/` and gets the headers a browser OS wants:
 
 ```bash
-npm ci
+npm ci --ignore-scripts   # skip onnxruntime-node's native postinstall; the
+                          # build vendors what the browser actually needs
 npm run build
 PORT=8080 npm start        # node server.mjs — no dependencies
 ```
@@ -126,6 +130,8 @@ and the profile comes back.
 | Solitaire | Klondike, draw one, unlimited passes: click-to-pick / click-to-place, double-click sends a card to its foundation, runs travel together, win banner |
 | Mahjong | The 144-tile turtle in four offset layers, real free-tile rule, hint, shuffle, pair countdown |
 | Minesweeper | 9×9 / 10 mines, first click always safe, flood fill, right-click flags, timer, CSS-drawn reset face |
+| Veltrion AI | Qwen 3 0.6B (4-bit ONNX) on WebGPU or WASM, streaming replies, reasoning folded away, personas, attach a file from the FS, save a transcript, model manager with measured sizes |
+| Snake | 22×22 fixed-tick board, queued turns, on-screen pad, best score remembered |
 | Others | Calculator (no `eval`), Text Editor, Task Manager, Media, About |
 
 ### Imported repos run as real sites
@@ -213,6 +219,42 @@ flood open, right-click plants a flag, the timer runs and the reset face is draw
 in CSS (`:)`, `x_x`, `B)`) rather than borrowed from an emoji font.
 
 ![Solitaire, Mahjong and Minesweeper running at once](docs/games.png)
+
+**An assistant that is actually local.** `public/ai/` carries transformers.js and
+the onnxruntime-web build it was compiled against (vendored by
+`scripts/vendor.mjs`, version recorded in `ort-version.json`), so the engine is
+served by Veltrion rather than a CDN. The weights are the only thing that travels:
+Qwen 3 0.6B, `onnx-community/Qwen3-0.6B-ONNX`, in 4-bit — `q4f16` on a GPU that
+exposes FP16, `q4` on WebGPU without it and on WASM, with SmolLM2 135M for tabs
+that cannot hold 0.6B. They land in Cache Storage once; after that the assistant
+answers offline.
+
+Three details carry most of the reliability. The ORT wasm is resolved *through*
+transformers, so the wasm can never belong to a different build than the JS that
+loads it — that mismatch only shows up after a full model download. Threading is
+switched off when the page is not cross-origin isolated, because a static host
+sends no COOP/COEP and ORT otherwise fails to spawn its worker pool once the
+model is already in memory. And Qwen 3 thinks before it answers: the `<think>`
+scratchpad is stripped by re-deriving the visible text from the whole buffer (a
+chunk can split the closing tag in half), so no half-tag ever flashes on screen
+and the reply is the reply, with a Reasoning block if you want to read the
+scratchpad.
+
+Before a byte is downloaded the app asks Hugging Face what the repository
+contains, so "~400 MB" becomes a measured number and a wrong repo id is caught
+instead of discovered. Failures are translated: a blocked `huggingface.co`, an
+OOM kill and a WebGPU refusal each get their own paragraph. The same model is one
+command away in the terminal (`ai <prompt>`), and the launcher's first result on
+any query is **Ask Veltrion AI**.
+
+<p>
+  <img src="docs/ai.png" alt="Veltrion AI" width="49%">
+  <img src="docs/ai-models.png" alt="Model panel with measured sizes and machine facts" width="49%">
+</p>
+
+![The launcher asks the on-device model first](docs/launcher-ai.png)
+
+![Snake](docs/snake.png)
 
 **Real icons.** Every glyph in the shell is a **Material Symbols** icon — the
 rounded, filled 400-weight set — vendored as path data in
