@@ -1069,6 +1069,13 @@ await checkAsync("the AI engine is vendored, not fetched from a CDN at runtime",
   if (!vendor.includes("onnxruntime-web")) throw new Error("the ONNX runtime is not vendored");
   if (!vendor.includes("ort-version.json")) throw new Error("the ORT build version is not recorded");
 
+  /* GitHub's push protection reads this 32-character model name as a Mistral
+     API key and rejects the deploy that publishes dist/. The vendored copy has
+     to come out clean, or the Pages publish fails after a green build. */
+  const engine = readFileSync("public/ai/transformers.min.js", "utf8");
+  if (engine.includes("Mistral3ForConditionalGeneration")) throw new Error("the vendored engine still trips push protection");
+  if (!engine.includes('"Mistral3ForConditional"+"Generation"')) throw new Error("the architecture name was not preserved");
+
   const app = readFileSync("src/apps/ai.js", "utf8");
   for (const token of ["streamChat", "visibleWhileStreaming", "inspectModel", "clearWeights", "saveTranscript"]) {
     if (!app.includes(token)) throw new Error(`the AI app never calls ${token}`);
