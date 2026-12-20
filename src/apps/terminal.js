@@ -103,6 +103,7 @@ export function mount({ body, desktop, win }) {
         ["cd <path>", "change directory"],
         ["pwd", "print working directory"],
         ["cat <file>", "print a file"],
+        ["ai <prompt>", "ask Qwen 3 0.6B, on this device"],
         ["write <file> <text>", "create or overwrite a file"],
         ["mkdir <dir>", "create a folder"],
         ["rm <path>", "delete a file or folder"],
@@ -383,12 +384,72 @@ export function mount({ body, desktop, win }) {
       history.forEach((line, index) => write(`${String(index + 1).padStart(3)}  ${line}`));
     },
 
+    /**
+     * `ai <prompt>` — the same on-device model the AI app uses, streamed into
+     * the scrollback. The model lives in a module-level cache, so a second
+     * prompt in the same session does not re-download anything.
+     */
+    async ai(args) {
+      const prompt = args.join(" ").trim();
+      if (!prompt) {
+        write("usage: ai <prompt>", "dim");
+        write("Qwen 3 0.6B runs locally; the first call downloads ~400 MB of weights.", "dim");
+        return;
+      }
+      const [{ detectDevices, preferredDevice, loadEngine, streamChat, loadedEngine }, { finalText, visibleWhileStreaming }, { readAiPrefs }] =
+        await Promise.all([
+          import("../core/ai/runtime.js"),
+          import("../core/ai/think.js"),
+          import("../core/ai/store.js"),
+        ]);
+      const prefs = readAiPrefs();
+      let engine = loadedEngine(prefs.modelId);
+      const status = write("loading the model…", "dim");
+      try {
+        if (!engine) {
+          const devices = await detectDevices();
+          engine = await loadEngine({
+            modelId: prefs.modelId,
+            device: preferredDevice(devices),
+            onProgress: (event) => {
+              const mb = event.totalBytes ? `${Math.round(event.percent)}% · ${formatBytes(event.loadedBytes)} of ${formatBytes(event.totalBytes)}` : "";
+              status.textContent = `${event.phase === "ready" ? "ready" : "downloading"} ${mb} ${event.detail ? "· " + String(event.detail).split("/").pop().slice(0, 28) : ""}`.trim();
+            },
+          });
+        }
+        status.textContent = `Veltrion AI · ${engine.model.label} on ${engine.device.toUpperCase()}`;
+        status.className = "line accent";
+        const line = write("", "ai-stream");
+        let raw = "";
+        await streamChat({
+          engine,
+          messages: [
+            { role: "system", content: "You are Veltrion, the assistant inside VeltrionOS. Answer in at most six lines of plain text. No markdown headings." },
+            { role: "user", content: prompt },
+          ],
+          maxTokens: 320,
+          temperature: prefs.temperature,
+          onToken: (fragment) => {
+            raw += fragment;
+            line.textContent = visibleWhileStreaming(raw);
+            output.scrollTop = output.scrollHeight;
+          },
+          onDone: () => {
+            line.textContent = finalText(raw) || "(empty reply)";
+          },
+        });
+      } catch (error) {
+        status.textContent = `ai: ${String(error?.message || error).slice(0, 200)}`;
+        status.className = "line err";
+      }
+    },
+
     async neofetch() {
       const usage = await fs.usage();
       writeRaw(bannerEl(true));
       const rows = [
         ["user", `${username}@veltrion`],
-        ["os", "Veltrion OS Beta 0.2.5 (neon kernel)"],
+        ["os", "Veltrion OS 1.0 (neon kernel)"],
         ["shell", "vsh 1.0"],
         ["wm", "veltrion-wm"],
         ["theme", getSettings().theme],
@@ -481,7 +542,7 @@ export function mount({ body, desktop, win }) {
       "div",
       { style: { marginBottom: "8px" } },
       bannerEl(),
-      h("div", { class: "dim" }, "Veltrion OS Beta 0.2.5 · neon kernel · type “help” for commands"),
+      h("div", { class: "dim" }, "Veltrion OS 1.0 · neon kernel · type “help” for commands"),
       h("div", { class: "dim" }, `home: ${home} · storage: ${formatBytes(0)} free to grow`),
     ),
   );

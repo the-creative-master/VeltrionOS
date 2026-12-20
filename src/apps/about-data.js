@@ -1,9 +1,9 @@
 export const VERSION = {
   name: "Veltrion OS",
-  short: "0.2.5 beta",
-  full: "Beta 0.2.5 (build 0205)",
-  kernel: "veltrion-neon 0.2.5-beta",
-  released: "2026-11-30",
+  short: "1.0",
+  full: "Veltrion OS 1.0 (build 1000)",
+  kernel: "veltrion-neon 1.0.0",
+  released: "2026-12-20",
 };
 
 export const SHORTCUTS = [
@@ -51,6 +51,11 @@ export const FEATURES = [
     icon: "files",
   },
   {
+    title: "On-device AI",
+    body: "Qwen 3 0.6B ships with the desktop: WebGPU when the GPU allows it, WASM when it does not, and nothing you type leaves the tab.",
+    icon: "psychology",
+  },
+  {
     title: "Built-in games",
     body: "Solitaire, Mahjong and Minesweeper are part of the desktop — nothing to install, nothing to download.",
     icon: "solitaire",
@@ -58,6 +63,17 @@ export const FEATURES = [
 ];
 
 export const CHANGELOG = [
+  {
+    version: "1.0",
+    date: "2026-12-20",
+    notes: [
+      "Veltrion AI: Qwen 3 0.6B runs inside the tab. WebGPU when the GPU exposes FP16, WASM when it does not, with SmolLM2 135M for machines that cannot hold 0.6B. The engine is vendored with the OS — only the weights come from Hugging Face, once, and they answer offline afterwards.",
+      "The assistant streams tokens, folds Qwen's reasoning into a Reasoning block instead of printing it, shows a measured download size from Hugging Face before it starts, saves transcripts into ~/Documents, attaches files from the filesystem, and reports what broke in words that name the cause.",
+      "`ai <prompt>` in the terminal runs the same model, and the launcher's first result on any query is now “Ask Veltrion AI”.",
+      "Snake joins the games shelf: fixed-step 22×22 board, queued turns so fast hands cannot fold the snake, wall/self deaths, a CSS-drawn overlay and a best score that survives a reload.",
+      "Settings grew a Veltrion AI section: default model, persona, creativity, the reasoning toggle and one button that clears downloaded weights.",
+    ],
+  },
   {
     version: "0.2.5 beta",
     date: "2026-11-30",

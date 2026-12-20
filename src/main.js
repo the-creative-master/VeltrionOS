@@ -9,6 +9,7 @@ import "./styles/shell.css";
 import "./styles/windows.css";
 import "./styles/apps.css";
 import "./styles/games.css";
+import "./styles/ai.css";
 import "./styles/home.css";
 import "./styles/setup.css";
 import "./styles/responsive.css";

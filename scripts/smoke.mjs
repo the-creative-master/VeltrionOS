@@ -998,6 +998,98 @@ await checkAsync("every icon is a real Material Symbols glyph", async () => {
   if (/stroke-width/.test(source)) throw new Error("stroke glyphs came back");
 });
 
+await checkAsync("Veltrion AI is registered with a real model catalogue", async () => {
+  const { APPS } = await import("../src/apps/registry.js");
+  const app = APPS.find((entry) => entry.id === "ai");
+  if (!app) throw new Error("the AI app is not registered");
+  if (app.icon !== "psychology") throw new Error(`unexpected icon ${app.icon}`);
+  if (app.category !== "AI") throw new Error(`the AI app sits in ${app.category}`);
+
+  const { AI_MODELS, DEFAULT_MODEL_ID, dtypesFor, PERSONAS } = await import("../src/core/ai/models.js");
+  const qwen = AI_MODELS.find((model) => model.id === "qwen3-0.6b");
+  if (!qwen) throw new Error("Qwen 3 0.6B is not in the catalogue");
+  if (qwen.hfId !== "onnx-community/Qwen3-0.6B-ONNX") throw new Error(`unexpected repo: ${qwen.hfId}`);
+  if (DEFAULT_MODEL_ID !== "qwen3-0.6b") throw new Error(`default is ${DEFAULT_MODEL_ID}`);
+  if (!qwen.altIds.length) throw new Error("no fallback repo for a renamed model");
+  if (!PERSONAS.length) throw new Error("no personas");
+
+  if (dtypesFor("webgpu", { f16: true })[0] !== "q4f16") throw new Error("FP16 GPU should get q4f16 first");
+  if (dtypesFor("webgpu", { f16: false })[0] !== "q4") throw new Error("no-FP16 GPU should get q4");
+  if (dtypesFor("wasm")[0] !== "q4") throw new Error("wasm should get q4");
+});
+
+await checkAsync("Qwen's reasoning never leaks into the reply", async () => {
+  const { stripThinking, visibleWhileStreaming, stillThinking, finalText } = await import("../src/core/ai/think.js");
+  const closed = "a<think>private musings</think>The answer.";
+  if (stripThinking(closed) !== "aThe answer.") throw new Error(`closed block kept: ${stripThinking(closed)}`);
+
+  const unclosed = "working<think>still thinking hard";
+  if (stripThinking(unclosed) !== "working") throw new Error("an open scratchpad leaked");
+  if (!stillThinking(unclosed)) throw new Error("open scratchpad not detected");
+  if (stillThinking("plain answer")) throw new Error("false positive");
+
+  /* A chunk can split the closing tag; the prefix must not flash on screen. */
+  const partial = "done<think>x</thi";
+  if (visibleWhileStreaming(partial).includes("thi")) throw new Error("half a tag leaked while streaming");
+  if (visibleWhileStreaming("hello <") !== "hello ") throw new Error("a lone '<' should be held back");
+  if (visibleWhileStreaming("2 < 3") !== "2 < 3") throw new Error("a real less-than was eaten");
+
+  if (finalText("  a<think>b</think>  c  ") !== "a  c") throw new Error(`final text: “${finalText("  a<think>b</think>  c  ")}”`);
+});
+
+await checkAsync("the AI settings and conversation survive a reload", async () => {
+  const store = await import("../src/core/ai/store.js");
+  const before = store.readAiPrefs();
+  if (before.modelId !== "qwen3-0.6b") throw new Error("default model not applied");
+  store.writeAiPrefs({ temperature: 0.3, personaId: "coder" });
+  const after = store.readAiPrefs();
+  if (after.temperature !== 0.3) throw new Error("temperature did not persist");
+  if (after.personaId !== "coder") throw new Error("persona did not persist");
+  store.writeAiPrefs({ personaId: "nope", modelId: "nope" });
+  const repaired = store.readAiPrefs();
+  if (repaired.personaId !== "assistant") throw new Error("a bad persona should fall back to the default");
+  if (repaired.modelId !== "qwen3-0.6b") throw new Error("a bad model id should fall back");
+
+  store.writeChat([{ role: "user", content: "hi" }, { role: "assistant", content: "hello" }]);
+  if (store.readChat().length !== 2) throw new Error("chat did not round-trip");
+  store.clearChat();
+  if (store.readChat().length) throw new Error("chat did not clear");
+  store.writeAiPrefs({ temperature: 0.7, personaId: "assistant" });
+});
+
+await checkAsync("the AI engine is vendored, not fetched from a CDN at runtime", async () => {
+  const runtime = readFileSync("src/core/ai/runtime.js", "utf8");
+  if (!runtime.includes("ai/transformers.min.js")) throw new Error("transformers is not loaded from public/ai/");
+  if (!runtime.includes("ai/ort/")) throw new Error("the ORT wasm path is not pointed at public/ai/ort/");
+  if (!/allowLocalModels = false/.test(runtime)) throw new Error("local model probing is still on");
+  if (!/numThreads/.test(runtime)) throw new Error("threading is not configured");
+  if (!/inspectModel/.test(runtime)) throw new Error("no model inspection before download");
+
+  const vendor = readFileSync("scripts/vendor.mjs", "utf8");
+  if (!vendor.includes("onnxruntime-web")) throw new Error("the ONNX runtime is not vendored");
+  if (!vendor.includes("ort-version.json")) throw new Error("the ORT build version is not recorded");
+
+  const app = readFileSync("src/apps/ai.js", "utf8");
+  for (const token of ["streamChat", "visibleWhileStreaming", "inspectModel", "clearWeights", "saveTranscript"]) {
+    if (!app.includes(token)) throw new Error(`the AI app never calls ${token}`);
+  }
+  const terminal = readFileSync("src/apps/terminal.js", "utf8");
+  if (!/\basync ai\(args\)/.test(terminal)) throw new Error("the terminal has no ai command");
+});
+
+await checkAsync("snake ships with a fixed tick and a remembered best score", async () => {
+  const { APPS } = await import("../src/apps/registry.js");
+  const app = APPS.find((entry) => entry.id === "snake");
+  if (!app) throw new Error("snake is not registered");
+  if (app.category !== "Games") throw new Error(`snake sits in ${app.category}`);
+  const source = readFileSync("src/apps/games/snake.js", "utf8");
+  for (const token of ["TICK_MS", "setInterval(step", "queue.push", "veltrion.snake.best.v1"]) {
+    if (!source.includes(token)) throw new Error(`snake is missing ${token}`);
+  }
+  if (!/OPPOSITE\[reference\]/.test(source)) throw new Error("snake can reverse into itself");
+  if (!/removeEventListener\("keydown"/.test(source)) throw new Error("snake leaks its key handler on close");
+});
+
 /* ----------------------------------------------------------------- report --- */
 console.log("");
 for (const [status, name] of results) {

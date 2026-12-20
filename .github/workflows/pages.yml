@@ -41,8 +41,12 @@ jobs:
           node-version: 22
           cache: npm
 
-      # postinstall vendors the proxy engine and the language runtimes into public/
-      - run: npm ci
+      # Install scripts are skipped on purpose: onnxruntime-node's postinstall
+      # reaches api.nuget.org for native binaries this browser build never loads,
+      # and a vendor step that needs the network is a deploy that fails for
+      # reasons that have nothing to do with the site. Vendoring runs explicitly
+      # in the build step below instead.
+      - run: npm ci --ignore-scripts
 
       # A project site lives at /<repo>/, so the worker, every vendored runtime
       # and the proxy route are built against that mount.

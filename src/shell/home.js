@@ -18,6 +18,7 @@ const MAX_RECENT = 4;
 
 const DEFAULT_SHORTCUTS = [
   { kind: "app", id: "files" },
+  { kind: "app", id: "ai" },
   { kind: "app", id: "browser" },
   { kind: "app", id: "terminal" },
   { kind: "app", id: "editor" },

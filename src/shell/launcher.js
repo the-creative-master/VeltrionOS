@@ -120,7 +120,7 @@ export function createLauncher(desktop) {
             h("b", {}, item.name),
             h("span", {}, item.detail || item.sub || ""),
           ),
-          h("span", { class: "tag" }, item.kind),
+          h("span", { class: "tag" }, item.kind === "ai" ? "on-device" : item.kind),
         );
         list.append(node);
         flatItems.push({ ...item, node });
@@ -134,7 +134,7 @@ export function createLauncher(desktop) {
           { class: "launcher-empty" },
           `Nothing matches “${input.value.trim()}”.`,
           h("br"),
-          "Try an app name, or press Enter to search the web.",
+          "Press Enter to ask Veltrion AI, or search the web from the browser.",
         ),
       );
     }
@@ -145,6 +145,12 @@ export function createLauncher(desktop) {
 
   function paintFocus() {
     flatItems.forEach((item, index) => item.node.classList.toggle("is-focused", index === focusIndex));
+  }
+
+  /** Ask the on-device model about whatever was typed. */
+  function askItem(query) {
+    const app = APPS.find((entry) => entry.id === "ai") || { icon: "psychology", color: "#c084fc" };
+    return { kind: "ai", name: "Ask Veltrion AI", detail: query, app, prompt: query };
   }
 
   function activate(item) {
@@ -160,6 +166,7 @@ export function createLauncher(desktop) {
     if (item.kind === "app") desktop.openApp(item.id, item.args);
     else if (item.kind === "file") desktop.openPath(item.path);
     else if (item.kind === "web") desktop.openApp("browser", { url: item.url });
+    else if (item.kind === "ai") desktop.openApp("ai", { prompt: item.prompt });
   }
 
   const searchFiles = debounce(async (query) => {
@@ -178,6 +185,7 @@ export function createLauncher(desktop) {
         }));
       if (input.value.trim().toLowerCase() !== query) return;
       renderResults([
+        { label: "Veltrion AI", items: [askItem(input.value.trim())] },
         { label: "Applications", items: filterApps(query) },
         { label: "Files", items: matches },
       ]);
@@ -200,7 +208,10 @@ export function createLauncher(desktop) {
       return;
     }
     const apps = filterApps(query);
-    renderResults([{ label: "Applications", items: apps }]);
+    renderResults([
+      { label: "Veltrion AI", items: [askItem(input.value.trim())] },
+      { label: "Applications", items: apps },
+    ]);
     searchFiles(query);
   });
 

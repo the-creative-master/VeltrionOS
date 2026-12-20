@@ -7,7 +7,9 @@
  * stays small and the web workers / service worker can import them with
  * classic `importScripts()`.
  */
-import { copyFile, mkdir, access, readdir } from "node:fs/promises";
+import { copyFile, mkdir, access, readdir, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -91,5 +93,51 @@ if (await exists(fengariWeb)) {
   await copyFile(fengariWeb, join(publicDir, "fengari", "fengari-web.js"));
   console.log("  1/1 file(s) -> public/fengari/");
 }
+
+/* AI runtime — transformers.js plus the onnxruntime-web build it was compiled
+ * against. Resolved *through* the transformers package rather than from the
+ * top level: hand a version of ORT to the JS that a different version of ORT
+ * built the wasm for and it throws "version mismatch" only after the model has
+ * finished downloading. Both are skipped (with a warning) when the AI
+ * dependency is not installed, so a slim checkout still builds the shell. */
+const require = createRequire(import.meta.url);
+
+/** Package root for a dependency, by resolving its entry point and walking up. */
+function packageDir(specifier, from = import.meta.url) {
+  const resolver = createRequire(from);
+  let dir = dirname(resolver.resolve(specifier));
+  while (dir !== dirname(dir)) {
+    if (existsSync(join(dir, "package.json"))) {
+      const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+      if (pkg.name === specifier) return dir;
+    }
+    dir = dirname(dir);
+  }
+  throw new Error(`cannot locate the root of ${specifier}`);
+}
+
+async function vendorAi() {
+  let transformersDir = "";
+  try {
+    transformersDir = packageDir("@huggingface/transformers");
+  } catch {
+    console.warn("  ! @huggingface/transformers is not installed — the AI app will not load");
+    return;
+  }
+  await copyList(join(transformersDir, "dist"), join(publicDir, "ai"), ["transformers.min.js"]);
+
+  /* Resolved *through* transformers, so the wasm always belongs to the same
+     onnxruntime-web build its JS was compiled against. */
+  const ortDir = packageDir("onnxruntime-web", join(transformersDir, "package.json"));
+  const version = JSON.parse(readFileSync(join(ortDir, "package.json"), "utf8")).version;
+  await copyList(join(ortDir, "dist"), join(publicDir, "ai", "ort"), [
+    "ort-wasm-simd-threaded.jsep.mjs",
+    "ort-wasm-simd-threaded.jsep.wasm",
+  ]);
+  await mkdir(join(publicDir, "ai", "ort"), { recursive: true });
+  await writeFile(join(publicDir, "ai", "ort", "ort-version.json"), JSON.stringify({ version, source: "onnxruntime-web" }, null, 2));
+}
+
+await vendorAi();
 
 console.log("Veltrion OS · assets ready");

@@ -10,10 +10,13 @@ import * as fs from "../core/fs.js";
 import { WISP_PRESETS, probeWisp, TRANSPORTS } from "./browser.js";
 import { clearAll as clearCookies } from "../core/cookies.js";
 import { VERSION, SHORTCUTS } from "./about-data.js";
+import { AI_MODELS, PERSONAS, modelById, sizeLabel } from "../core/ai/models.js";
+import { readAiPrefs, writeAiPrefs, weightCacheReport, clearWeights } from "../core/ai/store.js";
 
 const SECTIONS = [
   { id: "appearance", label: "Appearance", icon: "palette" },
   { id: "account", label: "Account & security", icon: "shield" },
+  { id: "ai", label: "Veltrion AI", icon: "psychology" },
   { id: "browser", label: "Browser & network", icon: "globe" },
   { id: "storage", label: "Apps & storage", icon: "layers" },
   { id: "system", label: "System", icon: "cpu" },
@@ -605,6 +608,89 @@ export function mount({ body, desktop, args }) {
   }
 
   /* ----------------------------------------------------------- storage --- */
+  function renderAi() {
+    const prefs = readAiPrefs();
+    const usage = h("div", { class: "hint" }, "Reading the model cache…");
+    const model = modelById(prefs.modelId);
+
+    const modelSelect = h(
+      "select",
+      {
+        class: "select",
+        onchange: (event) => {
+          writeAiPrefs({ modelId: event.currentTarget.value });
+          desktop.toasts.info("Default model set", modelById(event.currentTarget.value).label);
+          render();
+        },
+      },
+      ...AI_MODELS.map((entry) => h("option", { value: entry.id, selected: entry.id === prefs.modelId }, entry.label)),
+    );
+
+    const personaSelect = h(
+      "select",
+      {
+        class: "select",
+        onchange: (event) => writeAiPrefs({ personaId: event.currentTarget.value }),
+      },
+      ...PERSONAS.map((entry) => h("option", { value: entry.id, selected: entry.id === prefs.personaId }, entry.label)),
+    );
+
+    const tempValue = h("span", { class: "mono" }, prefs.temperature.toFixed(1));
+    const temp = h("input", {
+      class: "range",
+      type: "range",
+      min: "0",
+      max: "1.4",
+      step: "0.1",
+      value: String(prefs.temperature),
+      oninput: (event) => {
+        const value = Number(event.currentTarget.value);
+        tempValue.textContent = value.toFixed(1);
+        writeAiPrefs({ temperature: value });
+      },
+    });
+
+    weightCacheReport().then((report) => {
+      if (!report.supported) {
+        usage.textContent = "This browser cannot report its model cache.";
+        return;
+      }
+      if (!report.entries.length) {
+        usage.textContent = `No model downloaded yet · ${model.label} is about ${sizeLabel(model, "webgpu")} on first load.`;
+        return;
+      }
+      const files = report.entries.reduce((sum, entry) => sum + entry.files, 0);
+      usage.textContent = `${files} cached file(s) · ${report.bytes ? formatBytes(report.bytes) : "size not reported"} — kept in Cache Storage, safe to clear.`;
+    });
+
+    const clearBtn = h("button", { class: "btn small danger", type: "button" }, icon("trash"), "Clear downloaded weights");
+    clearBtn.addEventListener("click", async () => {
+      const removed = await clearWeights();
+      desktop.toasts.success("Model cache cleared", removed ? `${removed} bucket(s) removed.` : "Nothing was cached.");
+      render();
+    });
+
+    return h(
+      "div",
+      {},
+      h("h2", {}, "Veltrion AI"),
+      h("p", { class: "section-sub" }, "Qwen 3 0.6B runs in this tab. The engine ships with Veltrion; the weights are downloaded once from Hugging Face and then answered from the browser cache, offline."),
+      h("div", { class: "field" }, h("label", {}, "Default model"), modelSelect),
+      h("div", { class: "field" }, h("label", {}, "Default persona"), personaSelect),
+      h("div", { class: "field" }, h("label", {}, "Creativity (temperature)"), h("div", { class: "row" }, temp, tempValue)),
+      toggleRow(
+        "Show reasoning",
+        "Qwen 3 thinks before answering. Off by default: the scratchpad is folded into a Reasoning block, not printed into the reply.",
+        prefs.showThinking,
+        (value) => writeAiPrefs({ showThinking: value }),
+      ),
+      h("h3", {}, "Model storage"),
+      usage,
+      h("div", { class: "row", style: { marginTop: "10px" } }, clearBtn, h("button", { class: "btn small", type: "button", onclick: () => desktop.openApp("ai") }, icon("psychology"), "Open Veltrion AI")),
+      h("p", { class: "hint" }, "Nothing you type is uploaded. The only network request the assistant makes is the one-time weight download."),
+    );
+  }
+
   function renderStorage() {
     const host = h("div", {});
     const appsHost = h("div", { class: "installed-list" });
@@ -771,7 +857,7 @@ export function mount({ body, desktop, args }) {
       "div",
       {},
       h("h2", {}, "System"),
-      h("p", { class: "section-sub" }, "Veltrion OS Beta 0.2.5 · neon kernel · running in your browser."),
+      h("p", { class: "section-sub" }, "Veltrion OS 1.0 · neon kernel · running in your browser."),
       h(
         "div",
         { class: "card" },
@@ -782,7 +868,7 @@ export function mount({ body, desktop, args }) {
           h("dt", {}, "Version"),
           h("dd", {}, VERSION.full),
           h("dt", {}, "Kernel"),
-          h("dd", {}, "veltrion-neon 0.2.5-beta"),
+          h("dd", {}, "veltrion-neon 1.0.0"),
           h("dt", {}, "Engine"),
           h("dd", {}, ua.includes("Firefox") ? "Gecko" : ua.includes("Safari") && !ua.includes("Chrome") ? "WebKit" : "Blink"),
           h("dt", {}, "Logical cores"),
@@ -845,7 +931,7 @@ export function mount({ body, desktop, args }) {
 
   function render() {
     clear(pane);
-    const view = { appearance: renderAppearance, account: renderAccount, browser: renderBrowser, storage: renderStorage, system: renderSystem }[section];
+    const view = { appearance: renderAppearance, account: renderAccount, ai: renderAi, browser: renderBrowser, storage: renderStorage, system: renderSystem }[section];
     pane.append(view ? view() : renderAppearance());
   }
 
