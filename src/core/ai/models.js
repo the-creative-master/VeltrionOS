@@ -43,6 +43,57 @@ export const AI_MODELS = [
 
 export const DEFAULT_MODEL_ID = AI_MODELS[0].id;
 
+/**
+ * Models that can look at a picture. They are a separate catalogue because they
+ * are a separate pipeline (`image-text-to-text`, three ONNX subgraphs: a vision
+ * encoder, an embedding table and a merged decoder) and because nobody needs a
+ * vision model resident just to ask about a regex.
+ *
+ * Both entries are exported for transformers.js by onnx-community, and the
+ * prompt shape is the one each card documents: LFM2.5 wants the chat-template
+ * content array, FastVLM wants `<image>` written into the text.
+ */
+export const VISION_MODELS = [
+  {
+    id: "lfm2.5-vl-450m",
+    label: "LFM2.5-VL 450M",
+    hfId: "onnx-community/LFM2.5-VL-450M-ONNX",
+    altIds: [],
+    licence: "LFM Open License",
+    params: "450M",
+    downloadMB: 700,
+    promptStyle: "array",
+    badge: "Default · reads an image",
+    note: "A 450M vision-language model from Liquid AI, exported to ONNX for transformers.js. Good at describing, counting and spotting what is in a picture; not a document scanner.",
+  },
+  {
+    id: "fastvlm-0.5b",
+    label: "FastVLM 0.5B",
+    hfId: "onnx-community/FastVLM-0.5B-ONNX",
+    altIds: [],
+    licence: "Apple sample code",
+    params: "0.5B",
+    downloadMB: 620,
+    promptStyle: "string",
+    badge: "Smaller · fastest",
+    note: "Apple's FastVLM, exported to ONNX. The quickest of the two to start answering, and the plainer describer.",
+  },
+];
+
+export const DEFAULT_VISION_ID = VISION_MODELS[0].id;
+
+export function visionModelById(id) {
+  return VISION_MODELS.find((model) => model.id === id) || VISION_MODELS[0];
+}
+
+/** Quantization ladders for the three vision subgraphs, best first. */
+export function visionDtypes(device, { f16 = false } = {}) {
+  const q4 = { embed_tokens: "q4", vision_encoder: "q4", decoder_model_merged: "q4" };
+  const mixed = { embed_tokens: "fp16", vision_encoder: f16 ? "fp16" : "q4", decoder_model_merged: f16 ? "q4f16" : "q4" };
+  if (device !== "webgpu") return [q4, { ...q4, embed_tokens: "fp16" }];
+  return f16 ? [mixed, q4, { embed_tokens: "fp16", vision_encoder: "q4", decoder_model_merged: "q4f16" }] : [q4, { ...q4, decoder_model_merged: "q4f16" }];
+}
+
 export function modelById(id) {
   return AI_MODELS.find((model) => model.id === id) || AI_MODELS[0];
 }

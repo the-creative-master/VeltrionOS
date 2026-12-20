@@ -14,7 +14,7 @@ import { h } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import * as fs from "../core/fs.js";
 import { renderMarkdown } from "./runtimes/markdown.js";
-import { AI_MODELS, PERSONAS, modelById, sizeLabel } from "../core/ai/models.js";
+import { AI_MODELS, PERSONAS, VISION_MODELS, modelById, sizeLabel, visionModelById } from "../core/ai/models.js";
 import { formatBytes } from "../core/dom.js";
 import {
   detectDevices,
@@ -25,7 +25,11 @@ import {
   fitConversation,
   inspectModel,
   runtimeInfo,
+  loadVisionEngine,
+  loadedVisionEngine,
+  streamVision,
 } from "../core/ai/runtime.js";
+import { groundQuery, forgetIndex } from "../core/ai/context.js";
 import { finalText, stillThinking, visibleWhileStreaming } from "../core/ai/think.js";
 import {
   readAiPrefs,
@@ -54,6 +58,8 @@ export function mount({ body, desktop, args = {} }) {
   let controller = null;
   let progress = { phase: "idle", percent: 0, detail: "" };
   let attach = null;
+  let visionEngine = loadedVisionEngine(prefs.visionId);
+  let visionProgress = { phase: "idle", percent: 0, detail: "" };
 
   /* ------------------------------------------------------------- shell --- */
   const statusText = h("span", { class: "ai-status-text" }, "checking this machine…");
@@ -70,6 +76,7 @@ export function mount({ body, desktop, args = {} }) {
     icon("chevronDown", { class: "ai-chevron" }),
   );
 
+  const bannerTitle = h("b", {}, "Qwen 3 0.6B runs on this device");
   const loadButton = h(
     "button",
     { class: "btn primary small ai-load", type: "button", onclick: () => ensureEngine().catch(() => {}) },
@@ -93,7 +100,7 @@ export function mount({ body, desktop, args = {} }) {
     h(
       "div",
       { class: "ai-banner-body" },
-      h("b", {}, "Qwen 3 0.6B runs on this device"),
+      bannerTitle,
       h(
         "p",
         {},
@@ -119,7 +126,24 @@ export function mount({ body, desktop, args = {} }) {
     icon("send"),
     "Send",
   );
-  const attachChip = h("button", { class: "ai-chip ai-attach", type: "button", title: "Attach a file from the filesystem", onclick: () => openFilePicker() }, icon("file"), "Attach");
+  const attachChip = h("button", { class: "ai-chip ai-attach", type: "button", title: "Attach a file or an image from the filesystem", onclick: () => openFilePicker() }, icon("file"), "Attach");
+  const groundChip = h(
+    "button",
+    {
+      class: `ai-chip ai-ground${prefs.grounding ? " is-on" : ""}`,
+      type: "button",
+      title: "Let the assistant read files from your home folder",
+      "aria-pressed": String(Boolean(prefs.grounding)),
+      onclick: () => {
+        savePrefs({ grounding: !prefs.grounding });
+        groundChip.classList.toggle("is-on", prefs.grounding);
+        groundChip.setAttribute("aria-pressed", String(Boolean(prefs.grounding)));
+        groundChip.replaceChildren(icon(prefs.grounding ? "check" : "folder"), prefs.grounding ? "My files" : "My files off");
+      },
+    },
+    icon(prefs.grounding ? "check" : "folder"),
+    "My files",
+  );
 
   const personaSelect = h(
     "select",
@@ -140,6 +164,8 @@ export function mount({ body, desktop, args = {} }) {
     },
   });
   const tempLabel = h("span", { class: "ai-temp" }, prefs.temperature.toFixed(1));
+
+  const attachPreview = h("div", { class: "ai-attach-preview", hidden: true });
 
   const newChatButton = h("button", { class: "btn ghost small", type: "button", onclick: () => newChat() }, icon("plus"), "New chat");
   const saveButton = h("button", { class: "btn ghost small", type: "button", onclick: () => saveTranscript() }, icon("download"), "Save");
@@ -163,6 +189,7 @@ export function mount({ body, desktop, args = {} }) {
     h(
       "div",
       { class: "ai-composer" },
+      attachPreview,
       h("div", { class: "ai-compose-box" }, input),
       h(
         "div",
@@ -170,6 +197,7 @@ export function mount({ body, desktop, args = {} }) {
         personaSelect,
         h("span", { class: "ai-temp-wrap" }, icon("brightness"), "creativity", tempRange, tempLabel),
         attachChip,
+        groundChip,
         h("span", { class: "ai-spacer" }),
         sendButton,
       ),
@@ -254,6 +282,30 @@ export function mount({ body, desktop, args = {} }) {
         ),
       ),
       h("div", { class: "ai-panel-section" },
+        h("h4", {}, "Vision"),
+        h("p", { class: "ai-panel-sub" }, "Loaded the first time you attach a picture — a separate model, because three ONNX subgraphs are too much to keep resident for text."),
+        ...VISION_MODELS.map((entry) =>
+          h(
+            "button",
+            {
+              class: `ai-model-card is-vision${entry.id === prefs.visionId ? " is-active" : ""}`,
+              type: "button",
+              onclick: () => {
+                savePrefs({ visionId: entry.id });
+                visionEngine = loadedVisionEngine(entry.id);
+                renderPanel();
+              },
+            },
+            h("div", { class: "ai-model-card-top" }, h("b", {}, entry.label), h("span", { class: "ai-badge is-quiet" }, entry.badge)),
+            h("p", {}, entry.note),
+            h("div", { class: "ai-model-card-foot" },
+              h("span", {}, `${entry.params} params · ${entry.licence}`),
+              h("span", {}, sizeLabel(entry, capabilities?.webgpu ? "webgpu" : "wasm")),
+            ),
+          ),
+        ),
+      ),
+      h("div", { class: "ai-panel-section" },
         h("h4", {}, "This machine"),
         h("dl", { class: "ai-facts" },
           fact("GPU", capabilities ? (capabilities.webgpu ? `WebGPU${capabilities.f16 ? " · FP16" : ""}` : "none (WASM)" ) : "…"),
@@ -301,6 +353,7 @@ export function mount({ body, desktop, args = {} }) {
   async function forgetWeights() {
     const removed = await clearWeights();
     engine = null;
+    visionEngine = null;
     desktop.toasts?.success("Weights cleared", removed ? `${removed} cache bucket(s) removed.` : "Nothing was cached.");
     paintModel();
     renderPanel();
@@ -312,7 +365,8 @@ export function mount({ body, desktop, args = {} }) {
     if (!messages.length) nodes.push(renderEmpty());
     nodes.push(...messages.map((message) => bubble(message)));
     thread.replaceChildren(...nodes);
-    thread.scrollTop = thread.scrollHeight;
+    // An empty thread should show its hero from the top, not scroll past it.
+    thread.scrollTop = messages.length ? thread.scrollHeight : 0;
   }
 
   function renderEmpty() {
@@ -325,7 +379,7 @@ export function mount({ body, desktop, args = {} }) {
           h("button", { class: "ai-suggestion", type: "button", onclick: () => { input.value = text; send(); } }, text),
         ),
       ),
-      h("p", { class: "ai-fineprint" }, "Model weights come from huggingface.co on first load. Everything after that is computed here."),
+      h("p", { class: "ai-fineprint" }, "Model weights come from huggingface.co on first load. Everything after that is computed here — including the pictures you drop in."),
     );
   }
 
@@ -343,6 +397,14 @@ export function mount({ body, desktop, args = {} }) {
       details.append(h("pre", {}, message.thinking));
       content.append(details);
     }
+    const image = message.image || (message.imageName ? { name: message.imageName, path: message.imagePath } : null);
+    if (image) {
+      content.append(
+        image.dataUrl
+          ? h("img", { class: "ai-msg-image", src: image.dataUrl, alt: image.name || "attachment" })
+          : h("div", { class: "ai-msg-image is-missing" }, icon("image"), image.name || image.path || "image"),
+      );
+    }
     const md = h("div", { class: "ai-markdown" });
     const text = message.role === "assistant" ? message.content : message.content;
     md.innerHTML = isUser ? escapeText(text) : renderMarkdown(text || "");
@@ -355,6 +417,7 @@ export function mount({ body, desktop, args = {} }) {
         ),
       );
     }
+    if (!isUser && Array.isArray(message.sources)) paintSources(node, message);
     return node;
   }
 
@@ -421,9 +484,55 @@ export function mount({ body, desktop, args = {} }) {
     }
   }
 
+  /**
+   * Load the vision model. Same progress surface as the text engine, because a
+   * second download animation nobody watches is worse than a shared one.
+   */
+  async function ensureVisionEngine({ announce = true } = {}) {
+    if (visionEngine) return visionEngine;
+    if (loading) return null;
+    loading = true;
+    const visionModel = visionModelById(prefs.visionId);
+    progress = { phase: "loading", percent: 0, detail: "" };
+    banner.hidden = false;
+    bannerTitle.textContent = `${visionModel.label} is loading`;
+    progressBar.hidden = false;
+    progressFill.style.width = "0%";
+    progressText.textContent = "Loading the vision engine…";
+    loadButton.disabled = true;
+    try {
+      visionEngine = await loadVisionEngine({
+        modelId: prefs.visionId,
+        device: preferredDevice(capabilities || { webgpu: false }),
+        onProgress: (event) => {
+          visionProgress = { phase: event.phase, percent: event.percent, detail: event.detail };
+          progressFill.style.width = `${Math.max(2, event.percent).toFixed(1)}%`;
+          const mb = event.totalBytes ? `${formatBytes(event.loadedBytes)} of ${formatBytes(event.totalBytes)}` : "";
+          progressText.textContent =
+            event.phase === "ready" ? "Ready." : `${mb || "starting…"}${event.detail ? ` · ${shortFile(event.detail)}` : ""}`;
+        },
+      });
+      desktop.toasts?.success("Vision ready", `${visionEngine.model.label} can look at images now.`);
+      progressBar.hidden = true;
+      banner.hidden = true;
+      return visionEngine;
+    } catch (error) {
+      progressBar.hidden = true;
+      progressText.textContent = "Could not load the vision model — the message below says why.";
+      progress = { phase: "error", percent: 0, detail: "" };
+      if (announce) showError(humanError(error));
+      throw error;
+    } finally {
+      loading = false;
+      loadButton.disabled = false;
+      bannerTitle.textContent = `${modelById(prefs.modelId).label} runs on this device`;
+      paintModel();
+    }
+  }
+
   function showError(text) {
     messages.push({ role: "assistant", content: text, error: true });
-    writeChat(messages);
+    writeConversation();
     renderThread();
   }
 
@@ -472,19 +581,25 @@ export function mount({ body, desktop, args = {} }) {
   async function send(textOverride) {
     if (busy) return;
     const text = String(textOverride ?? input.value).trim();
-    if (!text) return;
-    if (attach) {
-      messages.push({ role: "user", content: `${text}\n\n---\nAttached file ${attach.path}:\n\n\`\`\`\n${attach.content}\n\`\`\`` });
-    } else {
-      messages.push({ role: "user", content: text });
+    const staged = attach;
+    const image = staged?.kind === "image" ? staged : null;
+    if (!text && !image) return;
+
+    let content = text;
+    if (staged?.kind === "text") {
+      content = `${text}\n\n---\nAttached file ${staged.path}:\n\n\`\`\`\n${staged.content}\n\`\`\``;
     }
+    const userMessage = { role: "user", content: content || "What is in this image?" };
+    if (image) userMessage.image = { name: image.name, path: image.path, dataUrl: image.dataUrl };
+    messages.push(userMessage);
+
     input.value = "";
     autosize();
     clearAttach();
     busy = true;
     sendButton.disabled = true;
     stopButton.hidden = false;
-    writeChat(messages);
+    writeConversation();
     thread.replaceChildren(...messages.map((message) => bubble(message)));
 
     const reply = { role: "assistant", content: "", thinking: "" };
@@ -497,50 +612,88 @@ export function mount({ body, desktop, args = {} }) {
     let thinkingNode = null;
     controller = new AbortController();
 
+    const onToken = (fragment) => {
+      raw += fragment;
+      if (stillThinking(raw)) {
+        reply.thinking = raw.replace(/^[\s\S]*?<think[^>]*>/i, "").trim();
+        if (!thinkingNode) {
+          thinkingNode = h("div", { class: "ai-thinking-live" }, h("i", { class: "ai-pulse" }), "reasoning…");
+          thinkingHost.insertBefore(thinkingNode, md);
+        }
+        if (prefs.showThinking) md.innerHTML = renderMarkdown(reply.thinking);
+        return;
+      }
+      if (thinkingNode) {
+        thinkingNode.remove();
+        thinkingNode = null;
+      }
+      md.innerHTML = renderMarkdown(visibleWhileStreaming(raw));
+      thread.scrollTop = thread.scrollHeight;
+    };
+
+    const onDone = (finalReply) => {
+      const answer = finalText(raw || finalReply);
+      reply.content = answer || "_The model returned an empty reply._";
+      md.innerHTML = renderMarkdown(reply.content);
+      if (reply.thinking && !prefs.showThinking) {
+        const details = h("details", { class: "ai-thinking" }, h("summary", {}, "Reasoning"));
+        details.append(h("pre", {}, reply.thinking));
+        thinkingHost.insertBefore(details, md);
+      }
+    };
+
     try {
-      const ready = await ensureEngine({ announce: false });
-      if (!ready) throw new Error("The model did not finish loading.");
-      setStatus("busy", "thinking…");
-      const history = fitConversation([
-        { role: "system", content: systemPrompt() },
-        ...messages.filter((message) => message !== reply && !message.error).map(({ role, content }) => ({ role, content })),
-      ]);
-      await streamChat({
-        engine,
-        messages: history,
-        maxTokens: prefs.maxTokens,
-        temperature: prefs.temperature,
-        signal: controller.signal,
-        onToken: (fragment) => {
-          raw += fragment;
-          if (stillThinking(raw)) {
-            reply.thinking = raw.replace(/^[\s\S]*?<think[^>]*>/i, "").trim();
-            if (!thinkingNode) {
-              thinkingNode = h("div", { class: "ai-thinking-live" }, h("i", { class: "ai-pulse" }), "reasoning…");
-              thinkingHost.insertBefore(thinkingNode, md);
-            }
-            if (prefs.showThinking) md.innerHTML = renderMarkdown(reply.thinking);
-            return;
+      setStatus("busy", image ? "opening the image…" : "thinking…");
+      if (image) {
+        const ready = await ensureVisionEngine({ announce: false });
+        if (!ready) throw new Error("The vision model did not finish loading.");
+        const history = fitConversation([
+          { role: "system", content: systemPrompt() },
+          ...messages.filter((message) => message !== reply && !message.error).map(({ role, content: body }) => ({ role, content: body })),
+        ]);
+        const question = text || "Describe this image in detail.";
+        await streamVision({
+          engine: ready,
+          image: image.dataUrl,
+          prompt: history.length > 2 ? `${question}` : question,
+          maxTokens: prefs.maxTokens,
+          temperature: Math.min(1, prefs.temperature),
+          signal: controller.signal,
+          onToken,
+          onDone,
+        });
+        setStatus("ready", `ready · ${ready.model.label} on ${ready.device.toUpperCase()}`);
+      } else {
+        let grounding = null;
+        if (prefs.grounding && text) {
+          setStatus("busy", "reading your files…");
+          grounding = await groundQuery(text, { user: userName() }).catch(() => null);
+          if (grounding?.matches.length) {
+            reply.sources = grounding.matches.map((match) => ({ path: match.path, name: match.name }));
+          } else if (grounding) {
+            reply.sources = [];
           }
-          if (thinkingNode) {
-            thinkingNode.remove();
-            thinkingNode = null;
-          }
-          md.innerHTML = renderMarkdown(visibleWhileStreaming(raw));
-          thread.scrollTop = thread.scrollHeight;
-        },
-        onDone: (text) => {
-          const answer = finalText(raw || text);
-          reply.content = answer || "_The model returned an empty reply._";
-          md.innerHTML = renderMarkdown(reply.content);
-          if (reply.thinking && !prefs.showThinking) {
-            const details = h("details", { class: "ai-thinking" }, h("summary", {}, "Reasoning"));
-            details.append(h("pre", {}, reply.thinking));
-            thinkingHost.insertBefore(details, md);
-          }
-        },
-      });
-      setStatus("ready", `ready · ${engine.model.label} on ${engine.device.toUpperCase()}`);
+        }
+        const ready = await ensureEngine({ announce: false });
+        if (!ready) throw new Error("The model did not finish loading.");
+        setStatus("busy", "thinking…");
+        const system = [systemPrompt(), grounding?.text].filter(Boolean).join("\n\n");
+        const history = fitConversation([
+          { role: "system", content: system },
+          ...messages.filter((message) => message !== reply && !message.error).map(({ role, content: body }) => ({ role, content: body })),
+        ]);
+        await streamChat({
+          engine,
+          messages: history,
+          maxTokens: prefs.maxTokens,
+          temperature: prefs.temperature,
+          signal: controller.signal,
+          onToken,
+          onDone,
+        });
+        setStatus("ready", `ready · ${engine.model.label} on ${engine.device.toUpperCase()}`);
+      }
+      paintSources(node, reply);
     } catch (error) {
       if (error?.name === "AbortError" || controller.signal.aborted) {
         reply.content = reply.content || raw || "_Stopped._";
@@ -558,9 +711,48 @@ export function mount({ body, desktop, args = {} }) {
       sendButton.disabled = false;
       stopButton.hidden = true;
       controller = null;
-      writeChat(messages);
+      writeConversation();
       input.focus();
     }
+  }
+
+  /** The footer that says which files answered the question, and opens them. */
+  function paintSources(node, message) {
+    if (!Array.isArray(message.sources)) return;
+    const bubbleBody = node.querySelector(".ai-bubble");
+    const run = node.querySelector(".ai-sources");
+    run?.remove();
+    if (!message.sources.length) {
+      bubbleBody.append(h("div", { class: "ai-sources is-empty" }, icon("folder"), "No file in your home folder matched — answered from the model alone."));
+      return;
+    }
+    bubbleBody.append(
+      h("div", { class: "ai-sources" },
+        icon("folder"),
+        h("span", {}, "Read"),
+        ...message.sources.map((source) =>
+          h(
+            "button",
+            { class: "ai-source", type: "button", title: source.path, onclick: () => desktop.openApp("editor", { path: source.path }) },
+            source.name,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /** Chat goes to localStorage, but pixels do not — a data URL is not a message. */
+  function writeConversation() {
+    writeChat(
+      messages.map((message) => ({
+        role: message.role,
+        content: message.content,
+        ...(message.thinking ? { thinking: message.thinking } : {}),
+        ...(message.error ? { error: true } : {}),
+        ...(message.image ? { imageName: message.image.name, imagePath: message.image.path } : {}),
+        ...(message.sources ? { sources: message.sources } : {}),
+      })),
+    );
   }
 
   async function regenerate(message) {
@@ -603,15 +795,76 @@ export function mount({ body, desktop, args = {} }) {
   }
 
   /* ------------------------------------------------------ attachments --- */
+  const ATTACHABLE_IMAGE = /\.(png|jpe?g|webp|gif|bmp)$/i;
+
   function clearAttach() {
     attach = null;
     attachChip.classList.remove("is-on");
     attachChip.replaceChildren(icon("file"), "Attach");
+    attachPreview.replaceChildren();
+    attachPreview.hidden = true;
+  }
+
+  /** The thumbnail that sits above the composer while an image is staged. */
+  function paintAttachPreview() {
+    if (!attach) {
+      attachPreview.replaceChildren();
+      attachPreview.hidden = true;
+      return;
+    }
+    const remove = h(
+      "button",
+      { class: "ai-attach-x", type: "button", title: "Remove", onclick: () => clearAttach() },
+      icon("close"),
+    );
+    const body =
+      attach.kind === "image"
+        ? [h("img", { src: attach.dataUrl, alt: attach.name }), h("div", { class: "ai-attach-meta" }, h("b", {}, attach.name), h("span", {}, "the assistant will look at this"))]
+        : [h("div", { class: "ai-attach-file" }, icon("file")), h("div", { class: "ai-attach-meta" }, h("b", {}, attach.name), h("span", {}, `${attach.content.length} characters`))];
+    attachPreview.replaceChildren(h("div", { class: "ai-attach-card" }, ...body, remove));
+    attachPreview.hidden = false;
+  }
+
+  /** Stage a picture that is already in the filesystem. */
+  async function stageImage(entry) {
+    const dataUrl = await fs.readDataUrl(entry.path);
+    attach = { kind: "image", path: entry.path, name: entry.name, dataUrl };
+    attachChip.classList.add("is-on");
+    attachChip.replaceChildren(icon("check"), entry.name);
+    paintAttachPreview();
+  }
+
+  /** A picture pasted or dropped onto the chat — no filesystem record yet. */
+  async function stageBlob(blob, name = "pasted image") {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error || new Error("could not read that image"));
+      reader.readAsDataURL(blob);
+    });
+    const ext = (blob.type || "image/png").split("/")[1]?.replace("jpeg", "jpg") || "png";
+    const path = `/home/${userName()}/Pictures/${name.replace(/\.[a-z]+$/i, "") || "pasted"}.${ext}`;
+    try {
+      await fs.mkdir(`/home/${userName()}/Pictures`);
+      const response = await fetch(dataUrl);
+      const bytes = await response.blob();
+      await fs.writeFile(path, new Blob([bytes], { type: blob.type || "image/png" }), { mime: blob.type || "image/png" });
+    } catch {
+      /* kept in memory even if the copy fails — the model still sees it */
+    }
+    attach = { kind: "image", path, name: path.split("/").pop(), dataUrl };
+    attachChip.classList.add("is-on");
+    attachChip.replaceChildren(icon("check"), attach.name);
+    paintAttachPreview();
+  }
+
+  function userName() {
+    return desktop.account?.username || desktop.session?.username || "user";
   }
 
   async function openFilePicker() {
     const user = desktop.account?.username || desktop.session?.username || "user";
-    const roots = [`/home/${user}/Documents`, `/home/${user}/Projects`, `/home/${user}`];
+    const roots = [`/home/${user}/Documents`, `/home/${user}/Projects`, `/home/${user}/Pictures`, `/home/${user}`];
     const picker = h("div", { class: "ai-picker-overlay" });
     const list = h("div", { class: "ai-picker-list" }, h("p", { class: "hint" }, "Reading the filesystem…"));
     const close = () => picker.remove();
@@ -634,13 +887,13 @@ export function mount({ body, desktop, args = {} }) {
       const entries = await fs.list(dir).catch(() => []);
       for (const entry of entries) {
         if (entry.type !== "file" || seen.has(entry.path)) continue;
-        if (!fs.isTextual(entry)) continue;
+        if (!fs.isTextual(entry) && !ATTACHABLE_IMAGE.test(entry.name)) continue;
         seen.add(entry.path);
         items.push(entry);
       }
     }
     if (!items.length) {
-      list.replaceChildren(h("p", { class: "hint" }, "No text files in Documents, Projects or your home folder yet."));
+      list.replaceChildren(h("p", { class: "hint" }, "No text files or images in Documents, Projects, Pictures or your home folder yet."));
       return;
     }
     list.replaceChildren(
@@ -652,11 +905,18 @@ export function mount({ body, desktop, args = {} }) {
             type: "button",
             onclick: async () => {
               try {
+                if (ATTACHABLE_IMAGE.test(entry.name)) {
+                  await stageImage(entry);
+                  close();
+                  desktop.toasts?.info("Attached", `${entry.path} — ask something about it`);
+                  return;
+                }
                 const text = await fs.readText(entry.path);
                 const clipped = text.slice(0, 12000);
-                attach = { path: entry.path, content: clipped };
+                attach = { kind: "text", path: entry.path, name: entry.name, content: clipped };
                 attachChip.classList.add("is-on");
                 attachChip.replaceChildren(icon("check"), entry.name);
+                paintAttachPreview();
                 close();
                 desktop.toasts?.info("Attached", `${entry.path} · ${clipped.length} characters`);
               } catch (error) {
@@ -664,15 +924,54 @@ export function mount({ body, desktop, args = {} }) {
               }
             },
           },
-          icon("file"),
+          icon(ATTACHABLE_IMAGE.test(entry.name) ? "image" : "file"),
           h("span", {}, entry.name),
-          h("span", { class: "ai-picker-meta" }, formatBytes(entry.size || 0)),
+          h("span", { class: "ai-picker-meta" }, ATTACHABLE_IMAGE.test(entry.name) ? "image" : formatBytes(entry.size || 0)),
         ),
       ),
     );
   }
 
   /* --------------------------------------------------------- behaviour --- */
+  root.addEventListener("paste", (event) => {
+    const item = [...(event.clipboardData?.items || [])].find((entry) => entry.type?.startsWith("image/"));
+    if (!item) return;
+    const file = item.getAsFile();
+    if (!file) return;
+    event.preventDefault();
+    stageBlob(file, "pasted image").then(
+      () => desktop.toasts?.info("Image staged", "Ask something about it, then send."),
+      (error) => desktop.toasts?.error("Could not read that image", error?.message || String(error)),
+    );
+  });
+
+  root.addEventListener("dragover", (event) => {
+    if (![...(event.dataTransfer?.items || [])].some((item) => item.kind === "file")) return;
+    event.preventDefault();
+    // The desktop's own drop handler would otherwise file the same picture into
+    // ~/Uploads while this one is staging it for the model.
+    event.stopPropagation();
+    root.classList.add("is-drop-target");
+  });
+  root.addEventListener("dragleave", (event) => {
+    if (event.target === root) root.classList.remove("is-drop-target");
+  });
+  root.addEventListener("drop", (event) => {
+    const file = event.dataTransfer?.files?.[0];
+    root.classList.remove("is-drop-target");
+    if (!file) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!file.type.startsWith("image/")) {
+      desktop.toasts?.info("Only images here", "Use Attach for text files.");
+      return;
+    }
+    stageBlob(file, file.name || "dropped image").then(
+      () => desktop.toasts?.info("Image staged", "Ask something about it, then send."),
+      (error) => desktop.toasts?.error("Could not read that image", error?.message || String(error)),
+    );
+  });
+
   let typing = 0;
   input.addEventListener("input", () => autosize());
   input.addEventListener("keydown", (event) => {

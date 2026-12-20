@@ -17,7 +17,7 @@
  *     to spawn its pool *after* the model has downloaded.
  */
 import { publicUrl } from "../public-url.js";
-import { AI_MODELS, dtypesFor, modelById } from "./models.js";
+import { AI_MODELS, dtypesFor, modelById, visionDtypes, visionModelById } from "./models.js";
 
 const TRANSFORMERS_URL = "ai/transformers.min.js";
 const ORT_DIR = "ai/ort/";
@@ -180,14 +180,20 @@ export async function inspectModel(model, { signal } = {}) {
 /* ------------------------------------------------------------- loading --- */
 
 const engines = new Map();
+const visionEngines = new Map();
 
 export function loadedEngine(modelId) {
   return engines.get(modelId) || null;
 }
 
 export function forgetEngine(modelId) {
-  if (modelId) engines.delete(modelId);
-  else engines.clear();
+  if (modelId) {
+    engines.delete(modelId);
+    visionEngines.delete(modelId);
+  } else {
+    engines.clear();
+    visionEngines.clear();
+  }
 }
 
 /**
@@ -258,6 +264,141 @@ export async function loadEngine({ modelId, device, signal, onProgress } = {}) {
     }
   }
   throw new Error(`Could not load ${model.label}. ${errors.join(" · ").slice(0, 400)}`);
+}
+
+/* --------------------------------------------------------------- vision --- */
+
+export function loadedVisionEngine(modelId) {
+  return visionEngines.get(modelId) || null;
+}
+
+/**
+ * Load a `image-text-to-text` model: an AutoProcessor plus the three ONNX
+ * subgraphs behind AutoModelForImageTextToText. Same ladder idea as the text
+ * engine — the mixed fp16/q4 export that the model card documents first, then
+ * the all-q4 one — because which quantizations exist in a repository is not
+ * something a static catalogue can promise.
+ */
+export async function loadVisionEngine({ modelId, device, signal, onProgress } = {}) {
+  const model = visionModelById(modelId);
+  if (visionEngines.has(model.id) && visionEngines.get(model.id).device === device) {
+    return visionEngines.get(model.id);
+  }
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+
+  const mod = await loadLibrary();
+  if (!mod.AutoProcessor || !mod.AutoModelForImageTextToText) {
+    throw new Error("This build of the engine has no image support.");
+  }
+
+  const files = new Map();
+  const totals = { loaded: 0, total: 0 };
+  const report = (phase, detail) => {
+    const percent = totals.total > 0 ? Math.min(100, (totals.loaded / totals.total) * 100) : 0;
+    onProgress?.({ phase, detail, percent, loadedBytes: totals.loaded, totalBytes: totals.total });
+  };
+  const progress_callback = (event) => {
+    if (!event || !event.file) return;
+    if (event.status === "progress") {
+      files.set(event.file, { loaded: event.loaded || 0, total: event.total || 0 });
+      totals.loaded = 0;
+      totals.total = 0;
+      for (const entry of files.values()) {
+        totals.loaded += entry.loaded;
+        totals.total += entry.total;
+      }
+      report("downloading", event.file);
+    }
+  };
+
+  report("loading", model.label);
+  const errors = [];
+  for (const repo of [model.hfId, ...(model.altIds || [])]) {
+    for (const dtype of visionDtypes(device, { f16: device === "webgpu" })) {
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      try {
+        const processor = await mod.AutoProcessor.from_pretrained(repo, { progress_callback });
+        const textModel = await mod.AutoModelForImageTextToText.from_pretrained(repo, { device, dtype, progress_callback });
+        const engine = { model, mod, processor, textModel, device, repo, dtype };
+        visionEngines.set(model.id, engine);
+        report("ready", `${model.label} · ${device.toUpperCase()}`);
+        return engine;
+      } catch (error) {
+        errors.push(`${repo} [${JSON.stringify(dtype)}]: ${error?.message || error}`);
+      }
+    }
+  }
+  throw new Error(`Could not load ${model.label}. ${errors.join(" · ").slice(0, 400)}`);
+}
+
+/** The prompt for one image + one question, in the shape this model documents. */
+export function visionMessages(model, prompt) {
+  if (model?.promptStyle === "string") {
+    return [{ role: "user", content: `<image>${prompt}` }];
+  }
+  return [{ role: "user", content: [{ type: "image" }, { type: "text", text: prompt }] }];
+}
+
+/**
+ * Ask a question about an image. `image` is anything `load_image` accepts — a
+ * data URL is what the app hands over, because the picture is already in the
+ * virtual filesystem and never needs to touch the network.
+ */
+export async function streamVision({
+  engine,
+  image,
+  prompt,
+  maxTokens = 320,
+  temperature = 0.6,
+  signal,
+  onToken,
+  onDone,
+} = {}) {
+  if (!engine?.textModel) throw new Error("No vision model is loaded.");
+  const { mod, processor, textModel, model } = engine;
+  const loaded = await mod.load_image(image);
+
+  const messages = visionMessages(model, prompt);
+  const chat = processor.apply_chat_template(messages, { add_generation_prompt: true });
+  const inputs = await processor(loaded, chat, { add_special_tokens: false });
+
+  const stopper = mod.InterruptableStoppingCriteria ? new mod.InterruptableStoppingCriteria() : null;
+  const abort = () => stopper?.interrupt();
+  signal?.addEventListener?.("abort", abort, { once: true });
+
+  const streamer = new mod.TextStreamer(processor.tokenizer, {
+    skip_prompt: true,
+    skip_special_tokens: true,
+    callback_function(fragment) {
+      if (signal?.aborted) return;
+      onToken?.(fragment);
+    },
+  });
+
+  try {
+    const outputs = await textModel.generate({
+      ...inputs,
+      max_new_tokens: maxTokens,
+      do_sample: temperature > 0.15,
+      temperature: Math.max(0.1, temperature),
+      repetition_penalty: 1.05,
+      streamer,
+      ...(stopper ? { stopping_criteria: stopper } : {}),
+    });
+    const promptLength = inputs.input_ids?.dims?.at(-1) || 0;
+    let text = "";
+    try {
+      const generated = promptLength ? outputs.slice(null, [promptLength, null]) : outputs;
+      const decoded = processor.batch_decode(generated, { skip_special_tokens: true });
+      text = Array.isArray(decoded) ? decoded[0] || "" : String(decoded || "");
+    } catch {
+      text = "";
+    }
+    onDone?.(text);
+    return text;
+  } finally {
+    signal?.removeEventListener?.("abort", abort);
+  }
 }
 
 /* ------------------------------------------------------------ inference --- */

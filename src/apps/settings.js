@@ -10,7 +10,7 @@ import * as fs from "../core/fs.js";
 import { WISP_PRESETS, probeWisp, TRANSPORTS } from "./browser.js";
 import { clearAll as clearCookies } from "../core/cookies.js";
 import { VERSION, SHORTCUTS } from "./about-data.js";
-import { AI_MODELS, PERSONAS, modelById, sizeLabel } from "../core/ai/models.js";
+import { AI_MODELS, PERSONAS, VISION_MODELS, modelById, sizeLabel, visionModelById } from "../core/ai/models.js";
 import { readAiPrefs, writeAiPrefs, weightCacheReport, clearWeights } from "../core/ai/store.js";
 
 const SECTIONS = [
@@ -635,6 +635,19 @@ export function mount({ body, desktop, args }) {
       ...PERSONAS.map((entry) => h("option", { value: entry.id, selected: entry.id === prefs.personaId }, entry.label)),
     );
 
+    const visionSelect = h(
+      "select",
+      {
+        class: "select",
+        onchange: (event) => {
+          writeAiPrefs({ visionId: event.currentTarget.value });
+          desktop.toasts.info("Vision model set", visionModelById(event.currentTarget.value).label);
+          render();
+        },
+      },
+      ...VISION_MODELS.map((entry) => h("option", { value: entry.id, selected: entry.id === prefs.visionId }, entry.label)),
+    );
+
     const tempValue = h("span", { class: "mono" }, prefs.temperature.toFixed(1));
     const temp = h("input", {
       class: "range",
@@ -677,7 +690,14 @@ export function mount({ body, desktop, args }) {
       h("p", { class: "section-sub" }, "Qwen 3 0.6B runs in this tab. The engine ships with Veltrion; the weights are downloaded once from Hugging Face and then answered from the browser cache, offline."),
       h("div", { class: "field" }, h("label", {}, "Default model"), modelSelect),
       h("div", { class: "field" }, h("label", {}, "Default persona"), personaSelect),
+      h("div", { class: "field" }, h("label", {}, "Vision model"), visionSelect),
       h("div", { class: "field" }, h("label", {}, "Creativity (temperature)"), h("div", { class: "row" }, temp, tempValue)),
+      toggleRow(
+        "Read my files",
+        "When a question looks like it is about something in your home folder, the assistant is handed the few files that match. The index never leaves the tab.",
+        prefs.grounding,
+        (value) => writeAiPrefs({ grounding: value }),
+      ),
       toggleRow(
         "Show reasoning",
         "Qwen 3 thinks before answering. Off by default: the scratchpad is folded into a Reasoning block, not printed into the reply.",
@@ -857,7 +877,7 @@ export function mount({ body, desktop, args }) {
       "div",
       {},
       h("h2", {}, "System"),
-      h("p", { class: "section-sub" }, "Veltrion OS 1.0 · neon kernel · running in your browser."),
+      h("p", { class: "section-sub" }, "Veltrion OS 1.1 · neon kernel · running in your browser."),
       h(
         "div",
         { class: "card" },

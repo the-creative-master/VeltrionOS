@@ -29,7 +29,8 @@ const MAP = {
   power: "power_settings_new", psychology: "psychology", python: "data_object", rect: "rectangle",
   refresh: "refresh", restore: "settings_backup_restore", rocket: "rocket_launch",
   scan: "qr_code_scanner", search: "search", send: "send", settings: "settings", shield: "shield",
-  snake: "sports_esports", solitaire: "playing_cards", star: "star", store: "store", studio: "deployed_code",
+  snake: "sports_esports",
+  g2048: "grid_view", solitaire: "playing_cards", star: "star", store: "store", studio: "deployed_code",
   taskmanager: "dashboard", terminal: "terminal", trash: "delete", upload: "upload",
   user: "person", volume: "volume_up", wifi: "wifi",
 };

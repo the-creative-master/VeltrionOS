@@ -5,7 +5,7 @@
  * persona and the sampling knobs belong to the assistant, not to the desktop,
  * and a "reset Veltrion" should not take somebody's temperature with it.
  */
-import { AI_MODELS, DEFAULT_MODEL_ID, PERSONA_BY_ID, PERSONAS } from "./models.js";
+import { AI_MODELS, DEFAULT_MODEL_ID, DEFAULT_VISION_ID, PERSONA_BY_ID, PERSONAS, VISION_MODELS } from "./models.js";
 
 const KEY = "veltrion.ai.v1";
 
@@ -15,6 +15,8 @@ export const AI_DEFAULTS = {
   temperature: 0.7,
   maxTokens: 420,
   showThinking: false,
+  grounding: true,
+  visionId: DEFAULT_VISION_ID,
 };
 
 export function readAiPrefs() {
@@ -25,6 +27,7 @@ export function readAiPrefs() {
       ...raw,
       modelId: AI_MODELS.some((model) => model.id === raw.modelId) ? raw.modelId : AI_DEFAULTS.modelId,
       personaId: PERSONA_BY_ID[raw.personaId] ? raw.personaId : AI_DEFAULTS.personaId,
+      visionId: VISION_MODELS.some((model) => model.id === raw.visionId) ? raw.visionId : AI_DEFAULTS.visionId,
     };
   } catch {
     return { ...AI_DEFAULTS };

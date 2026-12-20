@@ -15,7 +15,7 @@ function bannerEl(compact = false) {
     "div",
     { class: compact ? "term-banner compact" : "term-banner" },
     h("div", { class: "term-wordmark" }, "VELTRION OS"),
-    h("div", { class: "term-meta" }, "neon kernel 1.0 · vsh 1.0 · virtual fs"),
+    h("div", { class: "term-meta" }, "neon kernel 1.1 · vsh 1.1 · virtual fs"),
   );
 }
 
@@ -449,8 +449,8 @@ export function mount({ body, desktop, win }) {
       writeRaw(bannerEl(true));
       const rows = [
         ["user", `${username}@veltrion`],
-        ["os", "Veltrion OS 1.0 (neon kernel)"],
-        ["shell", "vsh 1.0"],
+        ["os", "Veltrion OS 1.1 (neon kernel)"],
+        ["shell", "vsh 1.1"],
         ["wm", "veltrion-wm"],
         ["theme", getSettings().theme],
         ["wallpaper", getSettings().wallpaper],
@@ -542,7 +542,7 @@ export function mount({ body, desktop, win }) {
       "div",
       { style: { marginBottom: "8px" } },
       bannerEl(),
-      h("div", { class: "dim" }, "Veltrion OS 1.0 · neon kernel · type “help” for commands"),
+      h("div", { class: "dim" }, "Veltrion OS 1.1 · neon kernel · type “help” for commands"),
       h("div", { class: "dim" }, `home: ${home} · storage: ${formatBytes(0)} free to grow`),
     ),
   );

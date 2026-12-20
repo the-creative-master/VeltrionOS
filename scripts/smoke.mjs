@@ -1057,6 +1057,91 @@ await checkAsync("the AI settings and conversation survive a reload", async () =
   store.writeAiPrefs({ temperature: 0.7, personaId: "assistant" });
 });
 
+await checkAsync("the assistant can ground an answer in the user's own files", async () => {
+  const context = await import("../src/core/ai/context.js");
+  const fs = await import("../src/core/fs.js");
+
+  const terms = context.tokenize("What did I write about the blues scale in my notes?");
+  if (terms.includes("the") || terms.includes("about")) throw new Error("stopwords survived tokenizing");
+  if (!terms.includes("blues") || !terms.includes("scale")) throw new Error(`missing content words: ${terms.join(",")}`);
+
+  await fs.mkdir("/home/smoketest/Documents");
+  await fs.writeFile("/home/smoketest/Documents/guitar.md", "# Guitar\n\nThe blues scale is the pentatonic minor with a flat fifth. Practise it slowly.");
+  await fs.writeFile("/home/smoketest/Documents/groceries.md", "milk, bread, coffee");
+  await fs.writeFile("/home/smoketest/Documents/pixel.png", new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }));
+
+  const files = await context.gatherFiles({ roots: context.indexRoots("smoketest") });
+  if (!files.some((file) => file.name === "guitar.md")) throw new Error("a text file was not indexed");
+  if (files.some((file) => file.name === "pixel.png")) throw new Error("a binary was indexed as text");
+
+  const matches = context.rankFiles(files, "blues scale", { limit: 2 });
+  if (!matches.length) throw new Error("nothing matched a query the files answer");
+  if (matches[0].name !== "guitar.md") throw new Error(`wrong file ranked first: ${matches[0].name}`);
+  if (!matches[0].excerpt.toLowerCase().includes("flat fifth")) throw new Error("the excerpt missed the passage");
+  if (matches.some((match) => match.name === "groceries.md")) throw new Error("an unrelated file matched");
+
+  const block = context.buildGrounding(matches);
+  if (!block.includes("/home/smoketest/Documents/guitar.md")) throw new Error("the prompt does not name the file");
+  if (!block.includes("pentatonic")) throw new Error("the prompt does not carry the text");
+  const tight = context.buildGrounding(matches, { budget: 60 });
+  if (tight.length > 400) throw new Error("the prompt budget was ignored");
+
+  const grounded = await context.groundQuery("blues scale", { user: "smoketest" });
+  if (!grounded.matches.length) throw new Error("groundQuery found nothing for a question the files answer");
+  const nothing = await context.groundQuery("quantum chromodynamics", { user: "smoketest" });
+  if (nothing.matches.length) throw new Error("groundQuery invented a source for an unrelated question");
+
+  context.forgetIndex("smoketest");
+  await fs.remove("/home/smoketest/Documents/guitar.md");
+  await fs.remove("/home/smoketest/Documents/groceries.md");
+  await fs.remove("/home/smoketest/Documents/pixel.png");
+});
+
+await checkAsync("images go to a vision model, not the text one", async () => {
+  const { VISION_MODELS, DEFAULT_VISION_ID, visionModelById, visionDtypes } = await import("../src/core/ai/models.js");
+  if (VISION_MODELS.length < 2) throw new Error("no vision fallback");
+  const lfm = visionModelById("lfm2.5-vl-450m");
+  if (lfm.hfId !== "onnx-community/LFM2.5-VL-450M-ONNX") throw new Error(`unexpected repo: ${lfm.hfId}`);
+  if (DEFAULT_VISION_ID !== lfm.id) throw new Error(`default vision model is ${DEFAULT_VISION_ID}`);
+  if (visionModelById("nope").id !== lfm.id) throw new Error("an unknown vision id should fall back");
+
+  /* Every rung has to name all three subgraphs or the loader fetches nothing. */
+  for (const device of ["webgpu", "wasm"]) {
+    for (const f16 of [true, false]) {
+      for (const dtype of visionDtypes(device, { f16 })) {
+        for (const key of ["embed_tokens", "vision_encoder", "decoder_model_merged"]) {
+          if (!dtype[key]) throw new Error(`${device} ladder is missing ${key}`);
+        }
+      }
+    }
+  }
+  if (visionDtypes("wasm")[0].embed_tokens !== "q4") throw new Error("WASM cannot start with an fp16 embedding table");
+
+  const runtime = await import("../src/core/ai/runtime.js");
+  if (typeof runtime.loadVisionEngine !== "function") throw new Error("no vision loader");
+  if (typeof runtime.streamVision !== "function") throw new Error("no vision stream");
+  if (!runtime.visionMessages(visionModelById("lfm2.5-vl-450m"), "hi")[0].content.some((part) => part.type === "image")) {
+    throw new Error("the array-style prompt has no image part");
+  }
+  if (!runtime.visionMessages(visionModelById("fastvlm-0.5b"), "hi")[0].content.startsWith("<image>")) {
+    throw new Error("the string-style prompt has no image token");
+  }
+
+  const source = readFileSync("src/core/ai/runtime.js", "utf8");
+  if (!source.includes("AutoModelForImageTextToText")) throw new Error("the loader never asks for the vision model class");
+  if (!source.includes("load_image")) throw new Error("the runtime does not decode images");
+
+  const app = readFileSync("src/apps/ai.js", "utf8");
+  for (const token of ["stageBlob", "stageImage", "streamVision", "groundQuery", "paintSources"]) {
+    if (!app.includes(token)) throw new Error(`the AI app never calls ${token}`);
+  }
+  if (!/new Blob\(\[bytes\]/.test(app)) throw new Error("a pasted image is not written to the filesystem as a blob");
+  /* Data URLs must never be persisted: 40 messages of base64 is a broken tab. */
+  const writer = app.slice(app.indexOf("function writeConversation"), app.indexOf("function writeConversation") + 700);
+  if (!writer.includes("imageName")) throw new Error("the chat persistence does not strip the pixels");
+  if (/dataUrl/.test(writer)) throw new Error("the chat persistence keeps the data URL");
+});
+
 await checkAsync("the AI engine is vendored, not fetched from a CDN at runtime", async () => {
   const runtime = readFileSync("src/core/ai/runtime.js", "utf8");
   if (!runtime.includes("ai/transformers.min.js")) throw new Error("transformers is not loaded from public/ai/");
@@ -1082,6 +1167,62 @@ await checkAsync("the AI engine is vendored, not fetched from a CDN at runtime",
   }
   const terminal = readFileSync("src/apps/terminal.js", "utf8");
   if (!/\basync ai\(args\)/.test(terminal)) throw new Error("the terminal has no ai command");
+});
+
+await checkAsync("2048 merges once per slide and only scores real moves", async () => {
+  const game = await import("../src/apps/games/g2048.js");
+
+  const one = game.slide([2, 2, 0, 0]);
+  if (one.line.join(",") !== "4,0,0,0") throw new Error(`2+2 did not merge: ${one.line}`);
+  if (one.gained !== 4) throw new Error(`merge scored ${one.gained}`);
+
+  const chain = game.slide([2, 2, 2, 2]);
+  if (chain.line.join(",") !== "4,4,0,0") throw new Error(`four of a kind merged wrong: ${chain.line}`);
+  if (chain.gained !== 8) throw new Error("a 2,2,2,2 row should score 8");
+
+  /* A tile that was just created must not merge again in the same slide. */
+  const once = game.slide([4, 0, 4, 8]);
+  if (once.line.join(",") !== "8,8,0,0") throw new Error(`created tiles merged again: ${once.line}`);
+
+  const packed = game.slide([2, 4, 8, 16]);
+  if (packed.gained !== 0) throw new Error("a full row with no pairs scored");
+
+  const board = [
+    [2, 2, 0, 0],
+    [0, 0, 0, 0],
+    [4, 0, 4, 0],
+    [0, 0, 0, 8],
+  ];
+  const left = game.move(board, "left");
+  if (!left.changed) throw new Error("a legal move reported no change");
+  if (left.gained !== 12) throw new Error(`left slide scored ${left.gained}, expected 12`);
+  if (board[0].join(",") !== "4,0,0,0") throw new Error(`row 0 is ${board[0]}`);
+  if (board[2].join(",") !== "8,0,0,0") throw new Error(`row 2 is ${board[2]}`);
+
+  const right = game.move([[2, 2, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], "right");
+  if (right.changed === 0) throw new Error("a right slide did nothing");
+
+  const up = [[2, 0, 0, 0], [2, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+  game.move(up, "up");
+  if (up[0][0] !== 4 || up[1][0] !== 0) throw new Error("vertical merge failed");
+
+  /* Nothing to do means no tile is spawned, so `changed` has to be zero. */
+  const stuck = [[2, 4, 2, 4], [4, 2, 4, 2], [2, 4, 2, 4], [4, 2, 4, 2]];
+  if (game.move(stuck, "left").changed !== 0) throw new Error("a blocked move reported change");
+  if (game.canMove(stuck)) throw new Error("a locked board still claims a move");
+  if (!game.canMove([[2, 2, 4, 8], [4, 8, 16, 32], [8, 16, 32, 64], [16, 32, 64, 128]])) throw new Error("a mergeable board claims to be locked");
+
+  const blank = game.emptyBoard();
+  if (game.freeCells(blank).length !== 16) throw new Error("a fresh board is not empty");
+  game.spawn(blank, () => 0.5);
+  if (game.freeCells(blank).length !== 15) throw new Error("spawn did not fill a cell");
+  if (game.highest(blank) !== 2 && game.highest(blank) !== 4) throw new Error("spawn produced something other than 2 or 4");
+
+  const { APPS } = await import("../src/apps/registry.js");
+  const app = APPS.find((entry) => entry.id === "g2048");
+  if (!app || app.category !== "Games") throw new Error("2048 is not on the games shelf");
+  const icons = await import("../src/core/material-icons.js");
+  if (!icons.MATERIAL?.g2048) throw new Error("no icon for 2048");
 });
 
 await checkAsync("snake ships with a fixed tick and a remembered best score", async () => {
