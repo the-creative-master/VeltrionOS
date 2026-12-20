@@ -147,6 +147,16 @@ export const APPS = [
     load: () => import("./games/snake.js"),
   },
   {
+    id: "g2048",
+    name: "2048",
+    icon: "g2048",
+    color: "#fbbf24",
+    category: "Games",
+    description: "Slide, merge, and try to reach the tile",
+    window: { width: 480, height: 620 },
+    load: () => import("./games/g2048.js"),
+  },
+  {
     id: "studio",
     name: "Code Studio",
     icon: "studio",

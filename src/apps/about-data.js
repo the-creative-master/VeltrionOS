@@ -1,8 +1,8 @@
 export const VERSION = {
   name: "Veltrion OS",
-  short: "1.0",
-  full: "Veltrion OS 1.0 (build 1000)",
-  kernel: "veltrion-neon 1.0.0",
+  short: "1.1",
+  full: "Veltrion OS 1.1 (build 1100)",
+  kernel: "veltrion-neon 1.1.0",
   released: "2026-12-20",
 };
 
@@ -56,13 +56,29 @@ export const FEATURES = [
     icon: "psychology",
   },
   {
+    title: "An assistant that reads and sees",
+    body: "Ask about a note and Veltrion hands the model the few files that match. Drop in a picture and a vision model describes it — both run in the tab.",
+    icon: "image",
+  },
+  {
     title: "Built-in games",
-    body: "Solitaire, Mahjong and Minesweeper are part of the desktop — nothing to install, nothing to download.",
+    body: "Solitaire, Mahjong, Minesweeper, Snake and 2048 are part of the desktop — nothing to install, nothing to download.",
     icon: "solitaire",
   },
 ];
 
 export const CHANGELOG = [
+  {
+    version: "1.1",
+    date: "2026-12-20",
+    notes: [
+      "Veltrion AI reads your files: the home folder is indexed inside the tab, and a question about a note, a project or a script is answered from the two or three documents that actually match — with the paths it used shown under the reply, each one a shortcut into the editor.",
+      "Veltrion AI sees images: attach a picture from the filesystem, paste one from the clipboard or drop it on the chat, and a vision model (LFM2.5-VL 450M, with FastVLM 0.5B as the smaller option) describes it. Pictures are copied into ~/Pictures and never leave the tab.",
+      "The chat grew thumbnails for the picture you staged, a badge on the message that carried it, and source chips under the answer. Data URLs are stripped before a conversation is written to storage, so a long chat cannot fill the quota.",
+      "Settings → Veltrion AI gained a vision model picker and a “Read my files” switch, so the assistant only reads the folder when you say so.",
+      "2048 joins the games shelf: slide with the arrow keys, swipe or the pad, one undo step, a 2048 tile you can keep playing past, and a best score that survives a reload.",
+    ],
+  },
   {
     version: "1.0",
     date: "2026-12-20",

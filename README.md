@@ -1,10 +1,10 @@
 # Veltrion OS
 
-**Veltrion OS 1.0** — a desktop that lives in a browser tab: neon window manager, virtual
+**Veltrion OS 1.1** — a desktop that lives in a browser tab: neon window manager, virtual
 filesystem, code runtimes for eight languages, a GitHub marketplace, a real proxy
-browser (**Veltriax**) that reaches the internet through a wisp relay, three card
-and puzzle games plus Snake, and **Veltrion AI** — Qwen 3 0.6B answering from this
-tab, on this device.
+browser (**Veltriax**) that reaches the internet through a wisp relay, four games,
+and **Veltrion AI** — Qwen 3 0.6B answering from this tab, on this device, reading
+your notes when you ask and describing your pictures when you drop one in.
 
 **Inspired by AnuraOS.** Built from scratch — different shell, different apps,
 different engine wiring.
@@ -130,8 +130,9 @@ and the profile comes back.
 | Solitaire | Klondike, draw one, unlimited passes: click-to-pick / click-to-place, double-click sends a card to its foundation, runs travel together, win banner |
 | Mahjong | The 144-tile turtle in four offset layers, real free-tile rule, hint, shuffle, pair countdown |
 | Minesweeper | 9×9 / 10 mines, first click always safe, flood fill, right-click flags, timer, CSS-drawn reset face |
-| Veltrion AI | Qwen 3 0.6B (4-bit ONNX) on WebGPU or WASM, streaming replies, reasoning folded away, personas, attach a file from the FS, save a transcript, model manager with measured sizes |
+| Veltrion AI | Qwen 3 0.6B (4-bit ONNX) on WebGPU or WASM, streaming replies, reasoning folded away, personas, **answers grounded in your own files** with the paths it read, **vision** for attached, pasted or dropped images, save a transcript, model manager with measured sizes |
 | Snake | 22×22 fixed-tick board, queued turns, on-screen pad, best score remembered |
+| 2048 | Slide with arrows/WASD, swipe or the pad; one undo step; the 2048 tile is a milestone, not an ending; best score remembered |
 | Others | Calculator (no `eval`), Text Editor, Task Manager, Media, About |
 
 ### Imported repos run as real sites
@@ -247,14 +248,41 @@ OOM kill and a WebGPU refusal each get their own paragraph. The same model is on
 command away in the terminal (`ai <prompt>`), and the launcher's first result on
 any query is **Ask Veltrion AI**.
 
+**It reads your files.** A 0.6B model cannot hold a filesystem, so the interesting
+problem is not the model, it is the two or three documents that belong in front of
+it. `src/core/ai/context.js` walks `~/Documents`, `~/Projects` and your home
+folder (text only, depth-limited, cached for twelve seconds), ranks them by a
+term-frequency score over the words in your question, and cuts an excerpt that
+starts where those words appear. The best matches go into the system prompt with
+their paths, the reply carries a **Read: ideas.md** chip that opens the file in the
+editor, and a question nothing matches is answered from the model alone and says
+so. No embeddings: at this size a ranker over a few dozen personal files beats a
+vector index that would have to be rebuilt on every save, and it can be tested.
+
+**It sees images.** Attach a picture from the filesystem, paste one from the
+clipboard or drop it on the chat: it is copied into `~/Pictures`, shown as a
+thumbnail above the composer, and sent to a vision model — LFM2.5-VL 450M by
+default, FastVLM 0.5B if you want the smaller one. That is a separate pipeline
+(`image-text-to-text`, vision encoder + embedding table + merged decoder) loaded
+the first time a picture arrives, with the same quantization ladder and the same
+progress bar as the text model. Pictures are base64 in the tab and nowhere else,
+and data URLs are stripped before a conversation is written to storage.
+
 <p>
   <img src="docs/ai.png" alt="Veltrion AI" width="49%">
   <img src="docs/ai-models.png" alt="Model panel with measured sizes and machine facts" width="49%">
 </p>
 
+<p>
+  <img src="docs/ai-vision.png" alt="A dropped image, described on the device" width="49%">
+  <img src="docs/ai-sources.png" alt="An answer grounded in the user's own notes, with the file it read" width="49%">
+</p>
+
 ![The launcher asks the on-device model first](docs/launcher-ai.png)
 
 ![Snake](docs/snake.png)
+
+![2048](docs/2048.png)
 
 **Real icons.** Every glyph in the shell is a **Material Symbols** icon — the
 rounded, filled 400-weight set — vendored as path data in
